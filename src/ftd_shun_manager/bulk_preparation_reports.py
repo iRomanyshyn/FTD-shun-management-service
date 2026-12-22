@@ -1,10 +1,9 @@
 """Bulk draft inspection with full retained-scope integrity, never authority."""
 
-import hashlib
 import hmac
 
 from .bulk_policy import BulkPreparations, BulkUnavailable
-from .import_preparations import PAGE_SIZE, PreparationUnavailable, _feed, _member
+from .import_preparations import PreparationUnavailable, _retained_digest
 
 
 class BulkPreparationReports(BulkPreparations):
@@ -13,13 +12,7 @@ class BulkPreparationReports(BulkPreparations):
     def _plan(self, db, plan_id, subject):
         self._managed_state(db)  # Validate exact v2 state in this same transaction.
         row, header = super()._plan(db, plan_id, subject)
-        digest = hashlib.sha256()
-        _feed(digest, header)
-        cursor = db.execute('SELECT * FROM import_preparation_targets WHERE plan_id=? ORDER BY device_id,ip', (plan_id,))
-        while members := cursor.fetchmany(PAGE_SIZE):
-            for member in members:
-                _feed(digest, _member(member))
-        if not hmac.compare_digest(digest.hexdigest(), row['digest']):
+        if not hmac.compare_digest(_retained_digest(db, plan_id, header), row['digest']):
             raise BulkUnavailable('Original retained preparation integrity is unavailable; no reduced scope was inferred.')
         return row, header
 

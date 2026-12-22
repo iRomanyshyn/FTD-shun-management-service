@@ -37,7 +37,13 @@ for the complete component/storage diagram and concrete payload formats.
 
 ## Current delivery boundary
 
-API/Web **0.18.1** include current-import ownership and confirmed whole-import
+Lab **0.20.0** supports [read-only interfaces](docs/manual/addition-contract.md#monitor-an-interface-without-removing-blocks)
+per device. A matching block stays visible and cannot be removed through the service.
+The SSH address is independent of the observed shun interface. A rejected
+read now identifies up to four unexpected names in the agent log. Validate
+creation on the intended data interfaces before a large import.
+
+API/Web include current-import ownership and confirmed whole-import
 unblocking, with rolling verified removal, progress and cancellation. Recovery
 refuses to bypass active cleanup and links its task for an explicit decision.
 Shared typography and local **?** help remain. See

@@ -420,3 +420,17 @@ def test_retention_preserves_captured_add_and_cleanup_evidence(cleanup,bulk,leas
             assert db.execute('SELECT 1 FROM shun_events WHERE id=?',(claim,)).fetchone()
             assert db.execute("SELECT 1 FROM shun_events WHERE request_id=? AND event_type='IMPORT_UNBLOCK_REQUESTED'",(root['operation_id'],)).fetchone()
         assert ImportUnblockWorker(cleanup.store,cleanup.queue).advance()==1
+
+
+def test_read_only_member_blocks_whole_import_retirement_even_after_review(cleanup, bulk):
+    key = confirm(bulk, prepare(bulk)[1])['operation_id']
+    original = cleanup.review(key)
+    cleanup.store.read_only_interfaces = {1: frozenset({'management'})}
+    cleanup.store.record_observed_shun(1, IPv4Address('198.51.100.1'), 'management')
+    current = cleanup.review(key)
+    assert current['read_only_owned'] == 1 and not current['can_confirm']
+    assert current['targets'][0]['read_only']
+    before = dump(cleanup.store)
+    with pytest.raises(QueueConflict, match='read-only'):
+        accept(cleanup, key, digest=original['scope_digest'])
+    assert dump(cleanup.store) == before

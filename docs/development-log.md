@@ -12941,3 +12941,151 @@ reset, orphan/volume cleanup or GitHub release/tag. Evidence`/tmp/ftd-review-202
 local rollback tags`ftd-shun-{api,web}:lab-pre-sqlite-20261117`. No general lock-free,
 power-failure or production acceptance claim. Fresh-profile v7 and remaining
 failure/scale acceptance stay separate from this review/connection refinement.
+
+## 2026-12-21 — v0.18.3 import draft contention and lab diagnosis
+
+Moved report formatting, classification and canonical hashing out of the usual
+writer window. A read snapshot and a same-connection data version check under
+the writer lock detect intervening commits. Re-read inputs on change and rebuild
+once under lock when they differ. Kept cleanup, quotas and 100-row SQL inserts
+atomic. Reclamation no longer fetches large report bodies. Report and proposal
+verification share the existing canonical member encoder and still stream every
+target. No schema, digest format, authorization or device behavior change.
+
+Six new regressions cover concurrent protection, observation, device disable,
+new managed policy, unrelated commits and rollback on a later insert chunk.
+Four test parameter sets now use stable IDs for parallel collection. An initial
+sandbox test stalled and was terminated. The first parallel collection exposed
+random UUID IDs. With stable IDs, eight workers had one 20-second test-bridge
+timeout cancelling 100,000 pairs. A full repeat with unchanged limits using
+`python -m pytest -q -n 5 --dist loadfile` passed 4,184, skipped four and emitted
+one upstream TestClient warning in 230.21 s. Ruff, compileall and diff checks
+passed. No Rust or browser suite rerun.
+
+Three alternating fresh SQLite fixtures per version after pytest used 100,000
+synthetic source-only Cisco rows on one device, comparing `a05b878` to this
+source. Median seconds from acquired BEGIN IMMEDIATE through commit were
+2.189 and 0.349. Median full create took 3.575 and 2.889. Verified page 1,000
+took 1.256 and 0.873. These local measurements exclude external writers,
+reclamation of old drafts, policy confirmation, cancellation and FTD traffic.
+
+Reused the prior lab image and installed the local wheel without fetching runtime
+dependencies. API/Web exited cleanly. Installed v0.18.3 source `511499076db0`,
+image `sha256:b32f036db9f387854bce558c69c3c107362337c6ae907dae01c76c0dfa79b436`
+at 12:49:53–54 UTC. Prior image
+`sha256:f69b22fe397cd9aef0ff3cd61b46c0cc36308d1e770291647900e9110bb1f42b`
+remains local. Matched all environment and mount comparisons, five other
+service identities, logical SQLite dump digest, integrity and foreign keys.
+Nonexecuting v6 preflight, installed versions, footer, 50 templates, health,
+nine anonymous 401 responses and 35 static files passed. Local evidence and
+temporary Compose overlay are in `/tmp/ftd-183`.
+
+The pre-existing ATTENTION hold at epoch 7550 survived rollout. November 25
+agent logs showed 11 ADDs awaiting verification and an interface validation
+failure. The configured management-only profile is unchanged. Read-only recovery
+guidance found 11 eligible unknowns. No fresh device state was obtained and no
+reconciliation was submitted. Do not estimate live absence from the 301 stale
+observations. No live fixture, mass restore, credential/trust change or tag.
+
+## 2026-12-21 — v0.19.0 source, per-device shun interfaces
+
+The operator selected manual lists in the public inventory. API and agent
+accept `single-vf-allowlisted-v1` for devices whose shun interfaces differ
+from the original desk fixture. Each immediate creation proof requires one
+exact source-only row on an interface allowed for that device. Single and
+grouped replies carry the observed name. Grouped replies preserve claim
+order even when the device sorts rows differently. The original profile
+still requires management. No protocol, command, schema or default change.
+
+Checked the documented two-device example with synthetic connection fields
+using the Python loader and release agent --check-config. Tested separate
+interface sets, rename on reload, startup drift, unknown/ambiguous rows
+and a shared Rust/Python v6 receipt. Rust passed 116 unit, 10 configuration
+and four shutdown tests with one ignored. Release build, fmt, Clippy with
+warnings denied, Ruff, compileall and diff checks passed.
+
+Local socket tests required a run outside the restricted sandbox. Parallel
+pytest passed 4,188 tests with four skipped and one dependency warning.
+The 100,000-target cancellation surface test hit its timeout during that
+run. It passed unchanged in a serial rerun with the affected modules
+(111 passed in 53.32 seconds). All 35 inventory tests passed after adding
+the final rename case. No second full run or browser run.
+
+Source only. No deployment, live inventory edits, FTD commands, recovery
+submission or release tag. The v0.18.3 lab hold remains. Validate interface
+names and behavior on a configured device before enabling the new profile.
+
+## 2026-12-22 — lab v0.19.0 and v0.19.1, interface diagnostics
+
+Selected the allowlisted profile for the operator's two data interfaces.
+Retained the failure logs before replacing services. v0.19.0 read-only
+LIST_SHUNS_LARGE failed on an unexpected interface. v0.19.1 validates
+the fields before reporting up to four distinct unexpected names locally.
+The second typed read identified `management`. Both reads rejected the
+complete result. No new permissions were inferred and no shuns were changed.
+
+Built from local runtime images with a new Python wheel and locked offline
+Rust release binary. Both agent and API configuration checks passed in v6
+with deferred confirmation disabled. The three replaced services exited
+cleanly on both rolls. Verified installed package, source digest, footer,
+50 templates, Web health, nine anonymous refusals, 35 assets, unchanged
+environment and mount comparisons, four other service identities, integrity,
+foreign keys and matching database dump hashes across each rollout.
+Rust 131 passed and one ignored, focused Python 132 passed, fmt, Clippy,
+Ruff and diff checks passed. No full Python or browser rerun.
+
+| Lab version | Source | API/Web image SHA-256 | Agent image SHA-256 |
+| --- | --- | --- | --- |
+| 0.19.0 | 9de5859beaa7 | bb5d4dc762265ae3a8e3eada9d4ffe7463c9d5e863d251fd52552d4035559e8c | 7bb6ea667ddbc664a499e1d3399806ebc10504550acccb55e84f103e932354df |
+| 0.19.1 | d9cb76fb3528 | cdfec29caab7c8f13b4d19781713d4c3516725fe00a7f4252fd0ea251a8ddb09 | 02b0a3e877e90f5023630bdd7f90f84d8ec07c732749da8fa1347e3edb3378cc |
+
+Private deployment evidence in `/tmp/ftd-190` and `/tmp/ftd-191`. At the
+operator's request, submitted two labelled pause requests through the local
+control API after rollout. Confirmed imports paused at revision 3 and
+restoration paused at revision 7. At 08:57 UTC the original 11 unknown ADDs
+still held epoch 7550. No queued/running job. No device write, release tag,
+credential or network changes.
+
+## 2026-12-22 — v0.20.0 read-only interfaces and desk queue recovery
+
+Added per-device `read_only_interfaces`. Full observations accept both lists.
+Removal requires every matching interface to be writable. The API enforces
+the same device/IP boundary in manual, ordered, automatic and import cleanup
+paths. Shuns, IP detail, Managed and import ownership expose the restriction.
+Existing management rules remain independent of interface visibility.
+
+Validation covered 394 targeted Python tests plus a second 147-test run
+(including repeated UI tests), 134 Rust passes and one ignored case, Clippy,
+fmt, release build, Ruff, compileall and diff checks. Corrected the test
+session opener and advanced the synthetic clock past the normal cycle limit
+before checking disappearance. No full Python or browser suite claim.
+
+Deployed API/Web and agent to the known single-device v6 lab. Package, source
+ID, build file, footer and 50 templates agreed. Both nonexecuting checks,
+Web health, nine anonymous refusals and 35 asset comparisons passed. The
+database fingerprint matched across replacement. Four other services retained
+their identities. Existing image references and private pre-change inventory
+are retained under `/tmp/ftd-191` and `/tmp/ftd-200`. Older versions reject
+the new inventory field. Do not turn observation into write access on rollback.
+
+| Component | Identity |
+| --- | --- |
+| Application source | `0682f86c591a` |
+| API/Web image | `sha256:414237e489548a9b1f5440af16f514e0964d400114f55da4fd9b43c4a4ddc9a3` |
+| Agent image | `sha256:50a1e6956b8f3aec295d6351f5269bd8fcb010b9fb42423aea1a8a675ea9e8d1` |
+
+After a successful standalone read, used the lab recovery helper with the
+deployed overlays. Clean exits, copy rehearsal, checked live backup and
+reconciliation of epoch 7550 succeeded. Receipt
+`0469bc77-0d8b-4129-a8bb-ebb8ff5bb041`, private evidence
+`/tmp/ftd-lab-recovery-_tvojx5q`. All 37 historical unknowns are now reviewed.
+The 11 just reviewed remain UNVERIFIED and all 11 addresses were observed.
+No replay or device write. Integrity, foreign keys and job totals passed.
+
+The 09:12:18 UTC read matched the standalone read. All 312 distinct addresses
+were managed, 310 on management and two on the outside interface. No protected
+matches. Of 32,424 enabled rules, 32,112 were absent. Imports and restoration
+remain paused at revisions 3 and 7. Executor 7551 IDLE. Checked all 312 row
+actions and both IP detail variants using the installed templates and actual
+API data after supplying the missing control IDs in the verification harness.
+No live data-interface creation or reboot test. No release tag.

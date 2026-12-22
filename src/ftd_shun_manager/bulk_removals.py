@@ -211,6 +211,8 @@ class BulkRemovals:
         pairs = [(row['device_id'], ip) for row in current['targets']]
         for row in current['targets']:
             _require_ready_fence(db, row['device_id'], now)
+            if self.store.read_only_pair(db, row['device_id'], ip.packed):
+                raise QueueConflict('A block is on a read-only interface. No policy or block was changed.')
             if not row['device_enabled']:
                 raise QueueConflict('Every target must be enabled; use policy-only retirement separately.')
             if (db.execute("SELECT 1 FROM operation_jobs WHERE device_id=? AND ip=? AND state IN ('QUEUED','RUNNING','AWAITING_CONFIRMATION') LIMIT 1",

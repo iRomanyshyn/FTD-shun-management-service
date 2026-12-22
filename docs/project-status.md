@@ -1,5 +1,88 @@
 # Project Status
 
+## Lab v0.20.0 — monitoring restored, 2026-12-22
+
+The API, Web and agent now support [read-only interfaces](manual/addition-contract.md#monitor-an-interface-without-removing-blocks).
+The desk FPR retains its two writable data interfaces. Only `management` was
+added to the observation-only list. **Keep both imports and restoration paused**
+at the operator's request. Monitoring continues.
+
+The complete standalone read and the subsequent scheduled read agreed.
+At 09:12:18 UTC the executor was IDLE at epoch 7551 with zero outstanding
+unknowns. Of 32,424 enabled rules, 312 were present and 32,112 were absent.
+There were 310 read-only blocks and two on an outside data interface.
+All 312 were managed. No protected matches or pending jobs were found.
+
+Reconciliation of epoch 7550 preserved all 11 original UNVERIFIED outcomes.
+All 11 addresses were present. No write was repeated, no new ADD or REMOVE
+was sent and no device was rebooted. Existing rules survive disappearance.
+Validate placement on the intended data interface before resuming additions.
+The lab stays on v6. See the [development log](development-log.md) for evidence.
+
+## Lab v0.19.1 — interface diagnostics, 2026-12-22
+
+Imports and automatic restoration are paused by operator request (revisions
+3 and 7). The API, Web and agent use the new per-device profile. A complete
+read with the two operator-supplied data interfaces was rejected. The FPR
+also returned `management`. The new log identifies up to four unexpected
+names without returning any partial result. See the
+[operator procedure](manual/addition-contract.md#when-the-agent-rejects-an-interface).
+
+At 08:57 UTC epoch 7550 was still held with 11 unresolved ADDs. The last
+accepted snapshot was from November 25. All 301 entries in it were on
+`management`. The live count remains unknown until a complete read succeeds.
+There are 32,424 enabled managed targets. Keep both pauses across recovery.
+
+## Source v0.19.0 — per-device shun interfaces, 2026-12-21
+
+The API and agent accept the optional [allowlisted creation profile](manual/addition-contract.md#choose-a-device-profile).
+An immediate verified ADD reports the exact interface for each target, even if
+a batch spans different interfaces and CLI order differs from request order.
+The original management-only profile stays strict. Invalid interface syntax
+and names outside the allowlist have distinct sanitized agent errors.
+
+Synthetic tests cover data-only inventory, configuration drift, single and
+grouped verification, cross-language v6 packets and refusals. Binary layouts,
+pending-only settlement and existing-block handling are unchanged. No real
+data-interface acceptance, lab upgrade, inventory change or release of the
+v0.18.3 hold. Verify actual interface names and the single-row response on a
+configured FTD before activation.
+
+Interface lists are maintained manually per FTD. Both configuration loaders
+accepted the [two-device example](manual/addition-contract.md#choose-a-device-profile)
+with synthetic connection fields. Rust passed 130 tests with one ignored.
+The parallel Python run passed 4,188 tests with four skips and a timeout in
+the 100,000-target cancellation test. That case passed on serial rerun with
+the relevant modules. The final inventory suite passed all 35 tests.
+
+## Previous lab v0.18.3 — shorter draft writes, 2026-12-21
+
+**Device synchronization is held.** Epoch 7550 entered ATTENTION on November 25.
+The agent logged 11 ADDs awaiting verification and rejected an interface during
+the read. The inventory allows only `management`. The error also covers invalid
+interface syntax. The returned name and present device state are unknown.
+The last local observation at 17:44:30 UTC on November 25 had 301 active entries.
+The database has 32,424 enabled managed targets. Confirm the device/profile and
+decide how to handle the potential restoration volume before releasing the hold.
+Read-only review found 11 unresolved claims eligible for ordinary reconciliation.
+All 37 UNVERIFIED jobs remain, including 26 previously reviewed outcomes.
+
+API/Web updated 12:49:53–54 UTC. Version 0.18.3, source `511499076db0`, image
+`sha256:b32f036db9f387854bce558c69c3c107362337c6ae907dae01c76c0dfa79b436`.
+The full logical database fingerprint matched across rollout. Integrity,
+foreign keys, package/build/footer, 50 templates, Web health, nine anonymous
+refusals and 35 assets passed. The API responds but reports stale device data.
+Five other services retained their identities and start times. No new FPR
+commands, recovery, authority changes, migration, v7 activation or publication.
+
+[Draft preparation](manual/managed-import-preparations.md) now formats and
+hashes outside the writer lock in the common case. For 100,000 synthetic Cisco
+rows, median writer occupancy fell from 2.189 s to 0.349 s over three paired
+runs. Full pytest passed 4,184 with four skips and one warning at five workers.
+At eight workers a 100,000-pair cancellation hit the test bridge timeout.
+Measure cancellation and confirmation separately. See the development log
+for the benchmark scope and rollout evidence.
+
 ## Current lab v0.18.2 — review reconciliation and SQLite policy, 2026-11-17
 
 The new external review covers `1d04aa0` / v0.14.1. The current disposition is recorded

@@ -1,33 +1,29 @@
 # Durable Managed-Import Preparations
 
-## Delivery boundary
+## What saving a draft does
 
-This is the storage foundation for the working-version bulk flow, not an executable
-import release. `ImportPreparations` freezes a private, unconfirmed local-state
-plan that survives process restart. It does **not** save standing policy, adopt a
-shun, submit a job, renew a user request or contact FTD. Existing 1000-pair
-admission bounds remain unchanged.
+Saving a draft records a private review in SQLite. It does not submit jobs,
+contact FTD or grant permission to maintain an address. On the continuous managed
+profile, use the [bulk workspace](bulk-preparation-web.md) to review the draft.
+[Confirmation](bulk-standing-confirmation.md) is a separate operation that checks
+the saved scope against current policy. Confirmed imports keep their own records
+after draft expiry. The legacy 1,000-pair admission limit applies only to the
+legacy workflow.
 
-The [confirmation backend](managed-import-confirmation.md) now provides private
-preparation/report routes and separately gated policy-only confirmation within
-current 1000-pair authority limits. The [Web workflow](managed-import-web.md) now
-connects preparation, confirmation/reports and confirmed-import cancellation;
-larger retained capacity and dispatch remain pending. There is no automatic schema
-initializer, lab migration or bulk test enablement. Confirmed reports/authority
-are retained independently, never jobs attached to an expiring preparation. See the
-[Working-Version Plan](../working-version-plan.md#capacity-contract-for-the-next-import-increment).
+## Concurrent edits
 
-On the separate exact bulk/fenced continuous profile, the
-[v2 preparation API](bulk-preparation-api.md) now exposes non-authoritative
-draft creation/owner recovery/pages/proposals/draft revocation with the correct
-bulk classifier and shared clock. Its `BulkPreparationReports` subclass verifies
-the entire original digest in <=100-row chunks before reports/cancellation. This
-does not turn legacy confirmations into 100000-pair authority or add a v2
-confirmation/execution path. Existing optional storage is required; no lab
-initialization or pruning was performed. A distinct
-[v2 Web workspace](bulk-preparation-web.md) now exposes private draft creation,
-100-row original reports, exact read-only proposals and draft revocation; this
-still does not confirm standing authority or execute device work.
+The service reads the selected devices, observations and policies together,
+then releases the read transaction while formatting the report and computing
+its digest. Another user can save changes during that work. Before saving,
+the service checks for intervening commits. It reads the inputs again if needed
+and rebuilds the draft if they changed. A device disabled during preparation
+must be removed from the selection before trying again.
+
+Saving still takes the SQLite writer lock. Space reclamation, capacity checks,
+the report and all target rows commit together. A failed save restores any
+drafts reclaimed by that transaction. Large saves can still cause a wait,
+especially if the service has to rebuild the report or reclaim large drafts.
+See [SQLite contention diagnostics](result-storage-retry.md).
 
 ## Frozen scope and reporting
 
@@ -49,9 +45,9 @@ source-line diagnostics and every proposed pair:
 | `PROPOSE_ADD` | No active local observation or enabled maintenance; later admission needs fresh checks. |
 | `PROPOSE_ADOPT` | Locally observed and not already maintained; propose explicit future maintenance, not past service creation. |
 | `ALREADY_MANAGED` | Existing enabled intent is unchanged; preserve its original grant reference/generation. |
-| `EXCLUDED_PROTECTED` | Enabled exact-IP protection excludes the pair, even if locally observed. |
+| `EXCLUDED_PROTECTED` | Enabled exact-IP protection or an environment-protected network excludes the pair. |
 
-Protected entries win over other classifications. Disabled entries do not protect.
+Protection takes priority. Disabling an exact-IP entry leaves any matching environment protection in effect.
 Keep cached `observed_at` separate from a verified creation or a fresh Cisco read.
 Stopped existing policy keeps its previous intent/generation/authorization metadata
 without being re-enabled. Unknown/partial managed state refuses preparation;

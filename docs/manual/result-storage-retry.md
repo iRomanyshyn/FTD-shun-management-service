@@ -52,6 +52,15 @@ BUSY_SNAPSHOT without replay, interrupted rollback, configuration-failure cleanu
 and the result writer's independent FULL/two-second settings. They do not send FTD
 commands. No schema, wire, execution profile or environment setting changes.
 
+## Import draft contention
+
+Version 0.18.3 moves draft formatting and hashing outside the writer lock when
+inputs stay unchanged. Saving still uses one atomic transaction, with at most
+100 targets per insert statement. A concurrent change to the selected data can
+require recalculation under the lock. See [concurrent edits](managed-import-preparations.md#concurrent-edits).
+Draft saves have no result-storage retry. Confirmation and cancellation remain
+separate write paths.
+
 ## Scope of the existing result retry
 
 The grouped import worker can briefly retry **local SQLite persistence**, not

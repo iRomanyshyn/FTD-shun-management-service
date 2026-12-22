@@ -410,3 +410,21 @@ def test_extended_client_is_explicit_and_preserves_nonaddition_device_version(mo
     client = UnixAgentClient('/unused', batch_session_version=6, batch_additions=True, **args)
     assert client.open_tracked_cycle(7, OWNER) == 6
     assert client.open_tracked_cycle(8, OWNER) == 2
+
+
+def test_allowlisted_v6_receipt_uses_each_observed_interface_in_claim_order():
+    from socket import socketpair
+    from time import monotonic
+
+    fixture = json.loads((Path(__file__).parent / 'fixtures/allowlisted-additions-v6.json').read_text())
+    first, second = IPv4Address('198.51.100.252'), IPv4Address('198.51.100.251')
+    sender, receiver = socketpair(AF_UNIX, SOCK_SEQPACKET)
+    with sender, receiver:
+        for packet in fixture['frames']:
+            sender.sendall(bytes.fromhex(packet))
+        result = agent_client._receive_addition_batch(
+            receiver, monotonic() + 4, 3, (first, second), version=6, operation=CycleOperation.VERIFY_END)
+    assert result == VerifiedAdditionBatch(
+        ((first, AdditionResult(True, 'isp-b')), (second, AdditionResult(True, 'outside_907'))),
+        (ObservedShun(second, 'outside_907'), ObservedShun(first, 'isp-b')),
+    )

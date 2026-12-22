@@ -310,6 +310,8 @@ class BulkOrderedWaits:
             now, scope = self.queue._now(), frozen['reviewed']
             ip = IPv4Address(scope['ip'])
             device = scope['targets'][0]['device_id'] if scope['scope'] == 'device' else None
+            if any(self.store.read_only_pair(db, row['device_id'], ip.packed) for row in scope['targets']):
+                raise QueueConflict('A read-only interface prevents scheduling this removal.')
             current = self.scopes.read(db, ip, device_id=device, now=now)
             if (current['disposition'] != 'WAITING_ADD'
                     or canonical_ordered_removal(current['scope'], captured(current), ttl_seconds, reason)[0] != payload):

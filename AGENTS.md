@@ -61,6 +61,42 @@ invent successful results, alter credentials/trust or silently erase the dataset
   require explicit quiescent initialization of the optional control profile;
   startup/GET must not add it. Old writers refuse this profile.
 
+## Lab v0.20.0 — read-only interfaces, 2026-12-22
+
+Epoch 7550 was reconciled offline. Keep both scheduling controls paused.
+The desk FPR's `management` interface is explicitly read-only. Leave its
+blocks in place. One matching read-only row prevents removal of the entire
+device/IP pair, including automatic unblocking. Other FTDs are independent.
+See [current status](docs/project-status.md) and the
+[interface procedure](docs/manual/addition-contract.md#monitor-an-interface-without-removing-blocks).
+
+## Lab v0.19.1 — interface review, 2026-12-22
+
+Keep both imports and automatic restoration paused at the operator's request.
+Use the [current status](docs/project-status.md) for recovery evidence. Agent
+diagnostics may identify up to four validated unexpected shun interface names
+locally. Never learn permissions from the device or return a partial snapshot.
+
+## Source v0.19.0 — data interfaces, 2026-12-21
+
+Use the [device profile contract](docs/manual/addition-contract.md) for data
+interfaces. Keep the SSH management address separate from actual shun interface
+names. Only the opt-in `single-vf-allowlisted-v1` profile permits a new verified
+row on any explicitly allowed interface. Preserve the original lab profile and
+never infer permission from inventory order. Data-interface creation has
+synthetic coverage only. See the latest lab entry for runtime status.
+
+## Previous lab v0.18.3 — 2026-12-21
+
+API/Web source `511499076db0` shortens SQLite draft writes. Follow
+[project status](docs/project-status.md) and the
+[draft manual](docs/manual/managed-import-preparations.md). Main remains v6.
+**Epoch 7550 has been in ATTENTION since 2026-11-25** with 11 unknown ADDs.
+The agent rejected an interface during verification. The last 301 active rows
+are stale. Check the current FPR interface and approved profile before any
+recovery. Releasing the hold could trigger a large restoration from 32,424
+enabled rules. No release, profile change or mass restore was performed.
+
 ## Current lab v0.18.2 — SQLite/review follow-up, 2026-11-17
 
 API/Web only updated 10:58:45 UTC, image f69b22fe397c/source46ae31258a29.

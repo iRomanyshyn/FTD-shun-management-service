@@ -95,6 +95,7 @@ def _inventory(entries):
     return [{'id': entry.device.id, 'hostname': entry.device.hostname,
              'management_ip': str(entry.device.management_ip), 'enabled': entry.device.enabled,
              'ssh_host_key': entry.ssh_host_key, 'allowed_interfaces': list(entry.allowed_interfaces),
+             **({'read_only_interfaces': list(entry.read_only_interfaces)} if entry.read_only_interfaces else {}),
              'addition_profile': entry.device.addition_profile} for entry in entries]
 
 

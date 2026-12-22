@@ -345,3 +345,15 @@ def test_scope_api_corrupt_optional_state_is_unavailable_not_empty(composition, 
             assert 'no successful device operation' in response.json()['detail']
     asyncio.run(scenario())
     assert dump(store) == before and not agent.seen
+
+
+def test_read_only_fleet_member_keeps_all_policies_and_jobs_unchanged(ready, bulk):
+    confirm(bulk, prepare(bulk, devices=(1, 2))[1])
+    ready.store.read_only_interfaces = {1: frozenset({'management'})}
+    for device in (1, 2):
+        ready.store.record_observed_shun(device, IP, 'management')
+    before = dump(ready.store)
+    with pytest.raises(QueueConflict, match='read-only'):
+        admit(ready, reviewed(ready))
+    assert dump(ready.store) == before
+    assert admit(ready, reviewed(ready, device=2))['target_count'] == 1

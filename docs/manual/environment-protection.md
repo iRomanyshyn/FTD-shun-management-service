@@ -33,7 +33,9 @@ The review identifies deployment protection and points to
 changed cannot silently admit newly protected targets. Scheduling, queued ADD
 claims and final API pre-send evidence checks also enforce the configured ranges.
 The agent independently rejects a matching ADD before sending its Cisco command.
-Reads and removals remain permitted.
+Reads remain permitted. A [read-only interface](addition-contract.md#monitor-an-interface-without-removing-blocks)
+prevents manual and automatic removal for that device/IP. Protection still
+excludes additions and retires matching managed rules.
 
 Protected IPs displays configured ranges as read-only deployment policy. Exact-IP
 UI toggles cannot override them. Counts for editable enabled/disabled addresses

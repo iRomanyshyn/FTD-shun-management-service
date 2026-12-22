@@ -4,7 +4,7 @@ from ipaddress import IPv4Address
 
 import pytest
 
-from ftd_shun_manager.inventory import load_devices
+from ftd_shun_manager.inventory import load_devices, load_public_inventory
 from ftd_shun_manager.store import Store
 
 
@@ -50,6 +50,10 @@ def test_inventory_rejects_unsafe_or_ambiguous_interfaces(tmp_path, interfaces: 
 
 @pytest.mark.parametrize("profile,interfaces,accepted", [
     (None,["outside"],True),
+    ("single-vf-allowlisted-v1", ["outside_907"], True),
+    ("single-vf-allowlisted-v1", ["isp-a", "outside_907"], True),
+    ("single-vf-allowlisted-v1", ["management", "outside_907"], True),
+    ("single-vf-allowlisted-v2", ["outside"], False),
     ("fpr1010-766-single-vf-management-v1",["management"],True),
     ("fpr1010-766-single-vf-management-v1",["outside"],False),
     ("unknown",["management"],False), (True,["management"],False),
@@ -70,6 +74,28 @@ def test_optional_addition_profile_never_uses_implicit_scope(tmp_path, profile, 
 def public_device():
     return {"id": 1, "hostname": "branch-01", "management_ip": "192.0.2.1",
             "ssh_host_key": "ssh-ed25519 AAAA", "allowed_interfaces": ["management"]}
+
+
+def test_interface_rename_changes_only_the_selected_device_on_reload(tmp_path):
+    path = tmp_path / "devices.json"
+    first = public_device() | {
+        "allowed_interfaces": ["outside_907", "isp-b"],
+        "addition_profile": "single-vf-allowlisted-v1",
+    }
+    second = first | {
+        "id": 2, "hostname": "branch-02", "management_ip": "192.0.2.2",
+        "allowed_interfaces": ["WAN2", "branch.internet"],
+    }
+    path.write_text(json.dumps([first, second]))
+    before = load_public_inventory(path)
+    first["allowed_interfaces"] = ["outside_908", "isp-b"]
+    path.write_text(json.dumps([second, first]))
+    after = load_public_inventory(path)
+    assert before[0].allowed_interfaces == ("isp-b", "outside_907")
+    assert after[0].allowed_interfaces == ("isp-b", "outside_908")
+    assert before[0].device == after[0].device
+    assert before[1] == after[1]
+    assert after[1].allowed_interfaces == ("WAN2", "branch.internet")
 
 
 @pytest.mark.parametrize("field", ["username", "password", "password_file", "password_secret", "credentials"])
@@ -162,3 +188,11 @@ def test_invalid_public_address_error_does_not_echo_source(tmp_path):
     path.write_text(json.dumps([public_device() | {'management_ip': 'sensitive-test-value'}]))
     with pytest.raises(ValueError) as error: load_devices(path)
     assert 'sensitive-test-value' not in str(error.value)
+
+
+@pytest.mark.parametrize("names", [["management"], ["isp", "isp"], ["bad name"], ["*"], None, "outside"])
+def test_read_only_names_are_disjoint_safe_and_explicit(tmp_path, names):
+    path = tmp_path / 'devices.json'
+    path.write_text(json.dumps([public_device() | {'read_only_interfaces': names}]))
+    with pytest.raises(ValueError, match='read_only_interfaces'):
+        load_public_inventory(path)

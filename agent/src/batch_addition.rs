@@ -46,12 +46,18 @@ pub(super) fn capacity(version: u8) -> usize {
     }
 }
 
+pub(super) struct VerifiedGroup {
+    pub(super) entries: BTreeSet<ObservedShun>,
+    // Ordered by the original pending claims, independent of CLI output order.
+    verified: Vec<(Ipv4Addr, String)>,
+}
+
 pub(super) fn verify(
     output: &str,
     targets: &[Ipv4Addr],
     allowed: &BTreeSet<String>,
     profile: addition::Profile,
-) -> Result<BTreeSet<ObservedShun>> {
+) -> Result<VerifiedGroup> {
     if output.len() > snapshot::MAX_OUTPUT_BYTES
         || !output
             .bytes()
@@ -69,38 +75,49 @@ pub(super) fn verify(
     // Parse the WHOLE bounded output first; unrelated malformed lines are fatal.
     // Preserve raw qualifiers: ObservedShun intentionally contains only IP/interface.
     let entries = parse_show_shun_entries(output, allowed)?;
-    let targets: BTreeSet<_> = targets.iter().copied().collect();
-    let mut verified = BTreeSet::new();
+    let wanted: BTreeSet<_> = targets.iter().copied().collect();
+    let mut interfaces = BTreeMap::new();
     for line in output.lines().filter(|line| !line.trim().is_empty()) {
         let fields: Vec<_> = line.split_ascii_whitespace().collect();
         let ip: Ipv4Addr = fields.get(2).context("missing source address")?.parse()?;
-        if targets.contains(&ip) {
-            addition::verify_creation(line, ip, allowed, profile)?;
-            if !verified.insert(ip) {
+        if wanted.contains(&ip) {
+            let interface = addition::verify_creation(line, ip, allowed, profile)?;
+            if interfaces.insert(ip, interface).is_some() {
                 bail!("batch verification observed duplicate target scope");
             }
         }
     }
-    if verified != targets {
-        bail!("batch verification did not observe every pending target");
+    let mut verified = Vec::with_capacity(targets.len());
+    for ip in targets {
+        let name = interfaces
+            .remove(ip)
+            .context("batch verification did not observe every pending target")?;
+        verified.push((*ip, name));
     }
-    Ok(entries)
+    Ok(VerifiedGroup { entries, verified })
 }
 
-pub(super) fn receipt(
-    targets: &[Ipv4Addr],
-    profile: addition::Profile,
-    sequence: u8,
-    version: u8,
-    opcode: u8,
-) -> Vec<u8> {
-    let mut packet = vec![0, version, opcode, sequence, targets.len() as u8];
-    for target in targets {
-        packet.extend(target.octets());
-        packet.push(profile.interface().len() as u8);
-        packet.extend(profile.interface().as_bytes());
+impl VerifiedGroup {
+    pub(super) fn require_writable(&self, allowed: &BTreeSet<String>) -> Result<()> {
+        if self
+            .verified
+            .iter()
+            .any(|(_, name)| !allowed.contains(name))
+        {
+            bail!("new shun was observed on a read-only interface");
+        }
+        Ok(())
     }
-    packet
+
+    pub(super) fn receipt(&self, sequence: u8, version: u8, opcode: u8) -> Vec<u8> {
+        let mut packet = vec![0, version, opcode, sequence, self.verified.len() as u8];
+        for (target, interface) in &self.verified {
+            packet.extend(target.octets());
+            packet.push(interface.len() as u8);
+            packet.extend(interface.as_bytes());
+        }
+        packet
+    }
 }
 
 #[cfg(test)]
@@ -120,7 +137,9 @@ mod tests {
             row(second)
         );
         assert_eq!(
-            verify(&valid, &[first, second], &allowed, profile)?.len(),
+            verify(&valid, &[first, second], &allowed, profile)?
+                .entries
+                .len(),
             3
         );
         for output in [
@@ -141,6 +160,46 @@ mod tests {
     }
 
     #[test]
+    fn allowlisted_profile_still_rejects_unexpected_or_ambiguous_creation() -> Result<()> {
+        let profile = addition::Profile::SingleVfAllowlisted;
+        let allowed = BTreeSet::from(["outside_907".into(), "isp-b".into()]);
+        let ip = Ipv4Addr::new(198, 51, 100, 251);
+        let row = format!("shun (outside_907) {ip} 0.0.0.0 0 0 0\n");
+        assert!(profile.validate(&BTreeSet::new()).is_err());
+        assert!(
+            addition::Profile::Fpr1010Management
+                .validate(&allowed)
+                .is_err()
+        );
+        assert!(
+            addition::acknowledgement(
+                &format!("Shun {ip} added in context: other\nShun {ip} successful"),
+                ip,
+                profile
+            )
+            .is_err()
+        );
+        for output in [
+            String::new(),
+            row.replace("outside_907", "management"),
+            row.replace("outside_907", "unknown"),
+            row.replace("outside_907", "unsafe name"),
+            row.replace("0.0.0.0 0 0 0", "192.0.2.2 1 443 6"),
+            format!("{row}{}", row.replace("outside_907", "isp-b")),
+            format!("{row}{row}"),
+            format!("{row}shun (unknown) 192.0.2.33 0.0.0.0 0 0 0\n"),
+        ] {
+            assert!(verify(&output, &[ip], &allowed, profile).is_err());
+            assert!(addition::verify_creation(&output, ip, &allowed, profile).is_err());
+        }
+        assert_eq!(
+            addition::verify_creation(&row, ip, &allowed, profile)?,
+            "outside_907"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn large_full_output_does_not_use_small_target_output_limit() -> Result<()> {
         let mut output = String::from("shun (management) 198.51.100.251 0.0.0.0 0 0 0\n");
         for n in 0..3000u32 {
@@ -157,6 +216,7 @@ mod tests {
                 &BTreeSet::from(["management".into()]),
                 addition::Profile::Fpr1010Management
             )?
+            .entries
             .len(),
             3001
         );

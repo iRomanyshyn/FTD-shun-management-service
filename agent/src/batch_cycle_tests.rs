@@ -53,7 +53,7 @@ impl Console for Fake {
         targets: &[Ipv4Addr],
         allowed: &BTreeSet<String>,
         profile: addition::Profile,
-    ) -> Result<BTreeSet<ObservedShun>> {
+    ) -> Result<batch_addition::VerifiedGroup> {
         self.calls.push("verify_group");
         if self.fail_verification {
             bail!("synthetic verification failure");
@@ -66,6 +66,7 @@ fn fixture() -> Cycle<Fake> {
     Cycle {
         console: Fake::default(),
         allowed: BTreeSet::from(["management".into()]),
+        readable: None,
         started: Instant::now(),
         timeout: Duration::from_secs(45),
         commands: 1,
@@ -597,6 +598,31 @@ async fn failed_ack_or_full_read_never_returns_creation_or_read_only_release() -
 }
 
 #[tokio::test]
+async fn preflight_uses_only_the_current_devices_interfaces() -> Result<()> {
+    let mut branch_one = fixture();
+    let mut branch_two = fixture();
+    branch_one.allowed = BTreeSet::from(["outside_907".into(), "isp-b".into()]);
+    branch_two.allowed = BTreeSet::from(["WAN2".into(), "branch.internet".into()]);
+    for cycle in [&mut branch_one, &mut branch_two] {
+        cycle.addition_profile = Some(addition::Profile::SingleVfAllowlisted);
+        cycle.console.rows.insert(
+            target(251),
+            "shun (outside_907) 198.51.100.251 0.0.0.0 0 0 0\n".into(),
+        );
+    }
+    assert_eq!(
+        branch_one.execute(&stage(1, 251)).await?.0,
+        vec![vec![0, 4, batch_addition::STAGE, 1, 0]]
+    );
+    assert!(branch_two.execute(&stage(1, 251)).await.is_err());
+    for cycle in [&branch_one, &branch_two] {
+        assert_eq!(cycle.console.calls, ["preflight"]);
+        assert!(cycle.pending_additions.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn noop_capacity_time_command_and_attempt_budgets_precede_writes() -> Result<()> {
     let mut cycle = fixture();
     cycle.console.rows.insert(
@@ -715,5 +741,66 @@ fn batch_mode_is_rejected_before_inventory_lookup_or_ssh_when_gated() -> Result<
         )
         .is_err()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn v6_reports_actual_allowlisted_names_in_original_claim_order() -> Result<()> {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/allowlisted-additions-v6.json"
+    ))?;
+    let mut cycle = fixture();
+    cycle.version = 6;
+    cycle.allowed = BTreeSet::from(["outside_907".into(), "isp-b".into()]);
+    cycle.addition_profile = Some(serde_json::from_value(vectors["profile"].clone())?);
+    for (seq, n, name) in [(1, 252, "isp-b"), (2, 251, "outside_907")] {
+        let ip = target(n);
+        let ack = cycle
+            .execute(&[batch_addition::STAGE, 6, seq, 198, 51, 100, n])
+            .await?;
+        assert_eq!(ack.0[0], [5, 6, batch_addition::STAGE, seq]);
+        cycle
+            .console
+            .rows
+            .insert(ip, format!("shun ({name}) {ip} 0.0.0.0 0 0 0\n"));
+    }
+    let (frames, done) = cycle.execute(&[batch_addition::VERIFY_END, 6, 3]).await?;
+    assert!(done);
+    let expected: Result<Vec<_>> = vectors["frames"]
+        .as_array()
+        .context("frames")?
+        .iter()
+        .map(unhex)
+        .collect();
+    assert_eq!(frames, expected?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_only_rows_are_visible_and_noop_but_never_prove_new_additions() -> Result<()> {
+    for writable in [true, false] {
+        let mut cycle = fixture();
+        cycle.allowed = BTreeSet::from(["outside".into()]);
+        cycle.readable = Some(BTreeSet::from(["outside".into(), "management".into()]));
+        cycle.addition_profile = Some(addition::Profile::SingleVfAllowlisted);
+        cycle.console.rows.insert(
+            target(251),
+            "shun (management) 198.51.100.251 0.0.0.0 0 0 0\n".into(),
+        );
+        assert!(!cycle.snapshot(sessions::BEGIN, 0).await?.is_empty());
+        assert_eq!(
+            cycle.execute(&stage(1, 251)).await?.0[0],
+            [0, 4, batch_addition::STAGE, 1, 0]
+        );
+        assert_eq!(cycle.console.calls, ["snapshot", "preflight"]);
+        cycle.execute(&stage(2, 252)).await?;
+        if writable {
+            cycle.console.rows.insert(
+                target(252),
+                "shun (outside) 198.51.100.252 0.0.0.0 0 0 0\n".into(),
+            );
+        }
+        assert_eq!(cycle.execute(&verify(3)).await.is_ok(), writable);
+    }
     Ok(())
 }

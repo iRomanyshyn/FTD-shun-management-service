@@ -296,7 +296,7 @@ def test_disabled_gate_unknown_reply_and_optional_status_failure_stay_honest(lab
 
 
 @pytest.mark.parametrize("field,value", [("actor", {**ACTOR, "roles": ["Viewer"]}), ("device_id", True),
-                                         ("generation", True), ("intent_id", str(uuid4())), ("ttl_seconds", 901),
+                                         ("generation", True), pytest.param("intent_id", str(uuid4()), id="different-intent"), ("ttl_seconds", 901),
                                          ("ttl_seconds", "900"), ("ip", 0xC63364FB), ("action", "ADD")])
 def test_private_device_schema_role_and_reviewed_generation_are_enforced(lab, field, value):
     frozen = review(lab)

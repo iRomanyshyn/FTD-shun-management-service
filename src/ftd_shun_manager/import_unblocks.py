@@ -155,7 +155,7 @@ class ImportUnblocks:
     def review(self, import_id):
         with self.views._snapshot() as db:
             view=ImportOwnership(self.store).read(db,import_id)
-            return {**view,'reviewed_at':stamp(self.queue._now()),'can_confirm':present(db) and view['owned_count']>0,
+            return {**view,'reviewed_at':stamp(self.queue._now()),'can_confirm':present(db) and view['owned_count']>0 and not view.get('read_only_owned'),
                     'lifetime_seconds':LIFETIME}
 
     def confirm(self,key,import_id,digest,count,reviewed_at,subject,display_name,roles,*,enabled=False):
@@ -177,6 +177,8 @@ class ImportUnblocks:
             view=ImportOwnership(self.store).read(db,import_id)
             if not hmac.compare_digest(view['scope_digest'],digest) or view['owned_count']!=count:
                 raise ManagedConflict('Import ownership changed; review again.')
+            if view.get('read_only_owned'):
+                raise QueueConflict('This import includes blocks on read-only interfaces. No cleanup was accepted.')
             if view['attention_owned']: raise QueueConflict('Resolve uncertain owned operations before confirming cleanup.')
             if self.queue._recent_request_count(db,subject,now)>=10: raise QueueConflict('At most ten submissions per minute.')
             if (db.execute('SELECT COUNT(*) FROM managed_import_unblocks').fetchone()[0]>=128

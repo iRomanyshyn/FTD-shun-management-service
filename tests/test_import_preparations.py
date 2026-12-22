@@ -331,3 +331,68 @@ def test_paste_limits_and_timezone_validation_are_not_bypassed(journal):
     journal[1][0] = datetime(2026, 10, 21, 12)  # Deliberately naive synthetic clock.
     with pytest.raises(ValueError, match="UTC"):
         prepare(journal)
+
+
+@pytest.mark.parametrize("change", ["protection", "observation", "device", "managed", "unrelated"])
+def test_writer_can_commit_during_encoding_and_draft_uses_current_scope(journal, monkeypatch, change):
+    plans, _ = journal
+    store = plans.store
+    address = IPv4Address("198.51.100.1")
+    encode = plans._encode_draft
+    calls = []
+
+    def interleave(header, inputs, ips):
+        calls.append(inputs)
+        if len(calls) == 1:
+            # A second real connection must be able to commit before encoding finishes.
+            with store._connection() as other:
+                other.execute("PRAGMA busy_timeout=0")
+                other.execute("BEGIN IMMEDIATE")
+                assert other.execute("SELECT COUNT(*) FROM import_preparation_plans").fetchone()[0] == 0
+                if change == "device":
+                    other.execute("UPDATE devices SET enabled=0 WHERE id=1")
+                if change == "unrelated":
+                    other.execute("UPDATE devices SET hostname='renamed' WHERE id=2")
+            if change == "protection":
+                ProtectedPolicy(store).change("add", address, 0, "bob", "Bob", ())
+            if change == "observation":
+                store.record_observed_shun(1, address, "management")
+            if change == "managed":
+                registry = ManagedShuns(store)
+                registry.initialize()
+                pairs = [(1, address)]
+                registry.change(str(uuid4()), "MAINTAIN", pairs, 0, 0,
+                                canonical_managed_change("MAINTAIN", pairs, 0, 0)[2],
+                                "bob", "Bob", ("Operator",))
+        return encode(header, inputs, ips)
+
+    monkeypatch.setattr(plans, "_encode_draft", interleave)
+    if change == "device":
+        with pytest.raises(PreparationUnavailable, match="enabled"):
+            prepare(journal)
+        assert not plans.list_for_owner("alice")["plans"]
+        return
+    saved = prepare(journal)
+    assert len(calls) == (1 if change == "unrelated" else 2)
+    assert plans.verify(saved["plan_id"], "alice", saved["digest"])["integrity_verified"]
+    page = plans.page(saved["plan_id"], "alice")
+    expected = {"protection": "EXCLUDED_PROTECTED", "observation": "PROPOSE_ADOPT",
+                "managed": "ALREADY_MANAGED", "unrelated": "PROPOSE_ADD"}[change]
+    assert page["targets"][0]["classification"] == expected
+    assert page["classification_counts"][expected] == 1
+    assert page["managed_revision"] == int(change == "managed")
+    assert page["protected_revision"] == int(change == "protection")
+
+
+def test_later_insert_chunk_failure_preserves_previous_draft_and_no_partial_members(journal):
+    plans, _ = journal
+    previous = prepare(journal)
+    plans.cancel(previous["plan_id"], "alice")
+    with plans.store._connection() as db:
+        db.execute("""CREATE TRIGGER synthetic_late_failure BEFORE INSERT ON import_preparation_targets
+            WHEN NEW.ip = X'C6336465' BEGIN SELECT RAISE(ABORT, 'second chunk'); END""")
+        before = tuple(db.iterdump())
+    with pytest.raises(sqlite3.IntegrityError, match="second chunk"):
+        prepare(journal, text="\n".join(f"198.51.100.{i}" for i in range(1, 102)))
+    with plans.store._connection() as db:
+        assert tuple(db.iterdump()) == before

@@ -302,3 +302,52 @@ def test_configured_bff_requires_its_own_mode_and_retains_csrf_and_consent(confi
                 assert db.execute('SELECT COUNT(*) FROM managed_shun_targets WHERE enabled=1').fetchone()[0] == 0
                 assert db.execute('SELECT action FROM operation_jobs').fetchone()[0] == 'REMOVE'
     asyncio.run(scenario())
+
+
+def test_data_interface_profile_is_explicit_and_frozen_before_start(configured, monkeypatch):
+    settings, store = configured
+    path = settings.device_inventory_path
+    entries = json.loads(path.read_text())
+    entries[0].update(allowed_interfaces=['outside_907', 'isp-b'], addition_profile='single-vf-allowlisted-v1')
+    path.write_text(json.dumps(entries))
+    monkeypatch.setattr(UnixAgentClient, 'open_tracked_cycle', lambda *_: pytest.fail('No RPC during preflight'))
+    before = dump(store)
+    app = create_app(replace(settings, batch_additions_enabled=True, batch_session_version=6))
+    assert app.state.synchronizer.dispatcher.runner.agent.addition_device_ids == frozenset({1})
+    entries[0]['allowed_interfaces'] = ['outside_907']
+    path.write_text(json.dumps(entries))
+
+    async def scenario():
+        with pytest.raises(QueueConflict, match='Frozen public inventory'):
+            async with app.router.lifespan_context(app):
+                pytest.fail('Changed shun interface scope must not start')
+
+    asyncio.run(scenario())
+    assert dump(store) == before
+
+
+def test_configured_read_only_interface_visible_without_removal_actions(configured):
+    from ipaddress import IPv4Address
+
+    settings, store = configured
+    path = settings.device_inventory_path
+    entries = json.loads(path.read_text())
+    entries[0].update(allowed_interfaces=['outside'], read_only_interfaces=['management'],
+                      addition_profile='single-vf-allowlisted-v1')
+    path.write_text(json.dumps(entries))
+    ip = IPv4Address('198.51.100.50')
+    store.record_observed_shun(1, ip, 'management')
+    app = create_app(settings)
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url='http://internal') as client:
+            rows = (await client.get('/api/v1/shuns-page')).json()['items']
+            assert rows[0]['read_only'] is True
+            assert (await client.get(f'/api/v1/shuns/{ip}')).json() == rows
+            html = web.templates.env.get_template('detail.html').render(
+                ip=str(ip), shuns=rows, identity=web.Identity('test', 'Operator', ('Operator',)),
+                refresh={'devices': {'1': {}}, 'managed_policy_format': 2, 'ready_removal_review_available': True,
+                         'bulk_import_preparation_available': True}, events=[])
+            assert 'Read-only' in html and 'management' in html
+            assert '/ip-actions/unblock' not in html and 'Protect IP…' not in html and 'Block on devices…' not in html
+    asyncio.run(scenario())

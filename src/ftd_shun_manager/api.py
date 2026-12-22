@@ -27,7 +27,7 @@ from .config import Settings
 from .import_cancellations import ImportCancellations
 from .import_preparations import ImportPreparations, PreparationCapacity, PreparationUnavailable
 from .import_preview import MAX_DEVICES, MAX_ROWS, MAX_TEXT_BYTES, classify_targets
-from .inventory import load_devices
+from .inventory import load_public_inventory
 from .managed_fleet_removals import ManagedFleetRemovals
 from .managed_fleet_state import ManagedFleetState
 from .managed_imports import ManagedImports
@@ -334,6 +334,7 @@ def _serialize(shun: Shun) -> dict[str, object]:
         "device_hostname": shun.device_hostname,
         "ip": str(shun.ip),
         "interface": shun.interface,
+        **({"read_only": True} if shun.read_only else {}),
         "first_seen_at": shun.first_seen_at,
         "last_seen_at": shun.last_seen_at,
         "active_since_at": shun.active_since_at,
@@ -419,7 +420,10 @@ def create_app(
     import_cancellations = ImportCancellations(store)
     addition_device_ids = set()
     if continuous is None and settings.device_inventory_path:
-        for device, host_key in load_devices(settings.device_inventory_path):
+        inventory = load_public_inventory(settings.device_inventory_path)
+        store.configure_interfaces(inventory)
+        for entry in inventory:
+            device, host_key = entry.device, entry.ssh_host_key
             store.upsert_device(device, host_key)
             if device.enabled and device.addition_profile is not None:
                 addition_device_ids.add(device.id)

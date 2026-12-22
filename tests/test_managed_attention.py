@@ -447,7 +447,8 @@ def test_case_digest_cannot_be_used_for_another_case_or_catalog_or_changed_conte
 
 @pytest.mark.parametrize("case_id", [None, 123, "", "operation:no-uuid", "other:" + str(uuid4()),
                                     "operation:" + str(uuid4()).upper(), "operation:" + uuid4().hex,
-                                    "operation:" + str(uuid4()) + ":extra"])
+                                    "operation:" + str(uuid4()) + ":extra"],
+                         ids=["none", "number", "empty", "invalid", "wrong-kind", "uppercase", "hex", "extra"])
 def test_case_id_is_strict_and_does_not_leak_invalid_input(store, case_id):
     before = fingerprint(store)
     with pytest.raises(ValueError, match="canonical kind:UUID"):

@@ -118,7 +118,7 @@ not a runbook or permission to change gates, initialize schemas or run new fixtu
 | [Exact Pre-write-DEFER Recovery](prewrite-epoch-recovery.md) | Separate offline v6 proof for one final expired/cancelled pre-write claim, immutable full-scope marker, no outcome change or replay. |
 | [FTD Laboratory Validation](ftd-lab-validation.md) | Controlled agent, snapshot, and parser-fixture validation. |
 | [Addition Readiness](addition-lab-validation.md) | Current snapshot-capacity blocker and staged Basic-account, one-address direct-CLI validation before ADD design. |
-| [Addition Contract](addition-contract.md) | Default-off agent/transport cycle v3, explicit creation profile, exact ADD verification, shared budgets and remaining admission/lab gates; no executable import. |
+| [Addition Contract](addition-contract.md) | Choose a device profile, configure allowed shun interfaces and verify single or grouped ADD results. |
 | [Local Browser Laboratory](local-lab-web.md) | Workstation-only Caddy Internal CA and local Authelia setup without DNS. |
 | [Project Status](../project-status.md) | Implemented scope, explicit limitations, and next work. |
 | [Development Log](../development-log.md) | Chronological record of material engineering changes. |

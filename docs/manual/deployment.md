@@ -100,7 +100,14 @@ Set the following values in `.env` before deployment:
 
 Generate Authelia password hashes with the official Authelia tooling and replace the example hash. Never put a clear-text password in `users.yml`.
 
-Replace the device example's hostname, management IPv4 address, SSH host key, and `allowed_interfaces` with values collected through an approved out-of-band process. `allowed_interfaces` must list every interface that the agent may remove from; the agent rejects an FTD-reported interface outside this list. The API rejects duplicate IDs/hostnames, invalid IPv4 addresses, a missing host key, and malformed interface names at startup.
+The SSH management address is independent of the shun interface. For devices
+using data interfaces, see [Choose a device profile](addition-contract.md#choose-a-device-profile)
+before setting `addition_profile`. The management-only setting is specific
+to the original desk fixture. Maintain each device's list manually.
+Follow [Add or rename an interface](addition-contract.md#add-or-rename-an-interface)
+when changing it. API and agent read the inventory at startup.
+
+Replace the device example's hostname, management IPv4 address, SSH host key and interface lists with verified values. Use `allowed_interfaces` for writable names and [`read_only_interfaces`](addition-contract.md#monitor-an-interface-without-removing-blocks) for observation alone. A name outside both lists invalidates the entire snapshot. The API rejects duplicate IDs/hostnames, invalid IPv4 addresses, a missing host key, overlapping lists and malformed interface names at startup.
 
 In the base deployment's legacy shared mode, set `FTD_SHUN_SSH_USERNAME` in `.env`
 to the dedicated FTD service account. The opt-in

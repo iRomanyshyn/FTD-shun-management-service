@@ -251,3 +251,25 @@ def test_synchronizer_records_trusted_auto_removal_failure_without_claiming_succ
     event_types = [event["event_type"] for event in store.list_events(target)]
     assert "SHUN_TRUSTED_AUTO_REMOVE_FAILED" in event_types
     assert "SHUN_TRUSTED_AUTO_REMOVED" not in event_types
+
+
+def test_read_only_protected_pair_is_visible_and_does_not_block_writable_removal(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    store.read_only_interfaces = {1: frozenset({'management'})}
+    mixed, other = IPv4Address('198.51.100.1'), IPv4Address('198.51.100.2')
+    agent = AutoRemovingAgent([ObservedShun(mixed, 'outside'), ObservedShun(mixed, 'management'),
+                               ObservedShun(other, 'outside')])
+    sync = Synchronizer(store, agent, 300, 60)
+    for revision, ip in enumerate([mixed, other]):
+        sync.policy.change('add', ip, revision, 'admin', 'Admin', ('Administrator',))
+    asyncio.run(sync._sweep())
+    assert agent.removals == [(1, other)]
+    assert len(store.list_active_shuns()) == 2
+    assert all(shun.read_only for shun in store.list_active_shuns())
+    assert not sync.queue.has_target(1, mixed)
+    agent.snapshot = []
+    original_clock = sync.queue._now
+    monkeypatch.setattr(sync.queue, "_now", lambda: original_clock() + timedelta(seconds=61))
+    asyncio.run(sync._sweep())
+    assert store.list_active_shuns() == []
+    assert agent.removals == [(1, other)]

@@ -82,7 +82,10 @@ real-device acceptance remain unfinished. Follow
 Set `FTD_SHUN_API_RUNTIME=continuous-managed` independently for API and Web.
 Require socket mode, cycles, large snapshots, development authentication off and
 matching declared agent capacity. Every enabled inventory device must have an
-explicit supported ADD profile. For the already validated desk FPR1010/FTD 7.6.6:
+explicit supported ADD profile. For a device using data interfaces, follow
+[Choose a device profile](addition-contract.md#choose-a-device-profile).
+The following historical setting is specific to the original management-only
+desk FPR1010/FTD 7.6.6 fixture.
 
 ```json
 "addition_profile": "fpr1010-766-single-vf-management-v1"

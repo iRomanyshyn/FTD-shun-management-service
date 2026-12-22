@@ -4,6 +4,11 @@ Open an import from **Import: …** in Managed shuns or IP details, then choose
 **Unblock imported IPs…**. Review the current count and confirm once. You do not
 need to type IP addresses. Opening the review changes nothing.
 
+If an owned address has a [read-only interface](addition-contract.md#monitor-an-interface-without-removing-blocks)
+on its device, the ownership view shows the count and prevents cleanup.
+Confirmation checks again and refuses the entire operation before retiring
+any rules if a read-only match has appeared.
+
 Confirmation permanently stops this import's matching automatic restoration,
 cancels additions that have not started, and creates one cleanup task. Current
 blocks are removed through the normal verified queue. Addresses already absent

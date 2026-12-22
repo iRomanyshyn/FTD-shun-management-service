@@ -1,44 +1,124 @@
-# Addition Contract — Experimental Agent Cycle v3
+# Adding shuns and verifying interfaces
 
-## Status and boundaries
+## Choose a device profile
 
-The narrow ADD contract is implemented in the Rust agent and explicit Python
-transport, disabled by default. This is not production write support or
-permission to enable imports. The scheduler selects v1/v2 by default. The separate
-[queued execution](import-execution.md) gate permits explicit per-device v3 and
-common FIFO dispatch; it remains off in the lab. [Private admission](import-admission.md)
-and provenance are implemented; [browser confirmation](import-review.md) is
-implemented behind the same default-off intake gate. Mock mode
-does not implement addition.
+`management_ip` is the SSH address. The interface in parentheses in
+`show shun` is the one the device reports for that block. These are separate
+settings. For example, a device with two uplinks could report the following
+rows in the same read.
 
-`agent/src/addition_contract.rs` is an executable evidence model compiled only
-under `cfg(test)`. It now exercises the strict production helpers in
-`agent/src/addition.rs`, alongside fake-console cycle tests. The assessment
-model is excluded from release builds; gated typed sender/parsers are included.
-Local tests do not establish live ADD readiness.
+```text
+shun (outside_907) 198.51.100.251 0.0.0.0 0 0 0
+shun (isp-b) 198.51.100.252 0.0.0.0 0 0 0
+```
 
-The separately approved [one-address service lifecycle](single-address-service-validation.md#recorded-service-result--2026-10-16)
-now records VERIFIED creation, Already-present/NOOP without another write or
-origin, VERIFIED cleanup and original-key replay without re-add. All gates were
-restored off. This is one small FPR1010 profile experiment, not permission for
-more writes or acceptance of traffic, fleet, load, live failure/priority or
-production behavior. Model/version/role use the earlier operator profile.
+Maintain a separate list for each FTD in `deploy/devices.json`. For example,
+the first device below has those two uplinks and the second uses different
+names. Only the relevant fields are shown. Keep each device's own management
+address and pinned SSH host key in the full inventory.
 
-Before enablement, complete the remaining
-[addition lab gates](addition-lab-validation.md), including
-the Basic-account, duplicate, creation-scope, real traffic and bounded-read
-checks. Large-population imports require their separate complete-read evidence.
-The lab deployment authorization does not waive those gates.
+```json
+[
+  {
+    "id": 1,
+    "hostname": "branch-01",
+    "allowed_interfaces": ["outside_907", "isp-b"],
+    "read_only_interfaces": ["management"],
+    "addition_profile": "single-vf-allowlisted-v1"
+  },
+  {
+    "id": 2,
+    "hostname": "branch-02",
+    "allowed_interfaces": ["WAN2", "branch.internet"],
+    "addition_profile": "single-vf-allowlisted-v1"
+  }
+]
+```
 
-The agent accepts v3 BEGIN only with all three explicit true flags:
-`FTD_SHUN_AGENT_CYCLES_ENABLED`, `FTD_SHUN_LARGE_SNAPSHOTS_ENABLED`, and the new
-`FTD_SHUN_AGENT_ADDITIONS_ENABLED` (default false). The bound enabled device must
-have `addition_profile: "fpr1010-766-single-vf-management-v1"` and an allowlist
-containing `management`. Missing/null profile disables v3 for that device;
-unknown profiles/invalid types or a profile outside the allowlist fail startup.
-Gate/profile failures precede secret access/SSH. Additions enabled without the
-other two flags fail startup. Existing inventory needs no change; tracked
-examples use null and the new flag remains false.
+These names are synthetic examples. Copy the exact, case-sensitive name
+inside the parentheses without the parentheses themselves. Each name starts
+with an ASCII letter and uses up to 64 ASCII letters, digits or `/._-` in total.
+There is no automatic discovery or wildcard matching. In this example a row
+on `outside_907` is accepted on `branch-01` and rejected on `branch-02`.
+The writable list controls removal and verification of newly created blocks.
+The service sends only `shun <IPv4>`. It cannot force FTD to choose an
+interface. Review every allowed name before enabling this profile.
+
+| Inventory value | Verification behavior |
+| --- | --- |
+| Missing or `null` | ADD disabled. The continuous managed runtime requires a profile for every enabled device. |
+| `single-vf-allowlisted-v1` | Require one source-only row per new IP on an explicitly allowed interface. Different IPs may use different interfaces. Validate creation on each selected FTD before importing. |
+| `fpr1010-766-single-vf-management-v1` | Original desk-lab profile. Require exactly `management` for every new IP, even if additional names are allowed for reads and removal. |
+
+Both profiles require the same exact `single_vf` response. An unknown interface
+anywhere in a complete read invalidates the snapshot. If a newly added IP
+appears on multiple interfaces, immediate verification fails. Inspect the
+device output and inventory before recovery. Do not add a wildcard, retry
+an uncertain write or clear the held session by editing SQLite.
+
+### Monitor an interface without removing blocks
+
+Use the optional `read_only_interfaces` list on the relevant device. In
+the example, branch-01 accepts observations on all three interfaces. Only
+`outside_907` and `isp-b` permit removal or immediate ADD verification.
+The two lists must be disjoint and contain unique, exact names. Omit the
+read-only list or use `[]` for the original behavior. The writable list
+must still contain at least one name.
+
+**Read-only** applies to the entire IP on that device while any matching
+row uses a read-only interface. This includes a block seen on both a writable
+and a read-only interface. Other devices decide independently. Automatic
+unblocking skips that device/IP, including for Protected IPs. A combined
+unblock or import cleanup containing such a target is refused in full.
+Use individual actions on other writable devices if needed.
+
+A complete read that no longer contains the block clears the observation.
+The setting does not retire managed rules. Check both scheduling pauses
+before a reboot or interface change. A missing managed block may return
+when additions resume. FTD chooses the interface for a new block, so a
+read-only name cannot prevent FTD from placing a new block there. Such a
+row cannot verify creation. Keep additions paused until routing is suitable.
+
+### When the agent rejects an interface
+
+Inspect the agent log for `outside the configured allowlist`. From v0.19.1
+the reason lists up to four distinct unexpected names from well-formed shun
+rows. The suffix `(more omitted)` means additional names were present.
+Malformed names and raw CLI output are withheld. The entire read still fails.
+
+Check older entries as well as the current uplink names. A block created
+before an interface change can still appear under a different name. Confirm
+the actual scope with the device owner before editing the list. Adding an
+interface to `allowed_interfaces` also permits scoped removal and can permit
+ADD verification on it. Use `read_only_interfaces` for observations alone.
+Follow [queue recovery](queue-recovery.md) separately if a write was interrupted.
+
+## Add or rename an interface
+
+1. Confirm the names on the affected FTD. If old and new names can both
+   appear during a transition, list both only while both are authorized.
+2. [Drain the API and then the agent](agent-shutdown.md). Preserve any held
+   operation for review. Editing the inventory cannot resolve uncertain writes.
+3. Update the matching device's writable and read-only lists. Keep its stable ID.
+   On first opt-in, select the profile above and use compatible API and agent
+   builds. Both services must mount the same inventory.
+4. Run `ftd-shun-agent --check-config` and `ftd-shun-api --check` using the
+   updated file in the configured managed runtime. These checks are local.
+   Recreate the agent first, then the API. Neither service hot-reloads this
+   file. Recreating also picks up a file replaced by an editor on the host.
+5. Check the next complete read for this device. Remove an obsolete name
+   once it no longer appears, following the same procedure. Validate the
+   actual acknowledgement, mapping and cleanup before a large import.
+
+## Agent contract
+
+The original v3 flow verifies a single target. [Grouped cycles](batch-additions.md)
+verify pending targets together. A verified receipt returns the actual interface
+of each IP in request order. Deferred v7 settlement can record observed presence
+without proof of creation. See [Deferred confirmation](deferred-confirmation.md).
+The agent requires explicit cycle, large-read and addition gates. Unknown
+profiles and invalid allowlists fail startup before SSH. The tracked inventory
+example keeps additions disabled.
 
 Python `UnixAgentClient(..., large_snapshots=True, additions_enabled=True)`
 explicitly selects v3. It is a low-level transport, not an application write
@@ -48,7 +128,7 @@ Do not run an independent writer beside
 the leased worker. Future scoped validation must coordinate exclusive execution
 and authorization; this manual does not authorize an ad-hoc RPC/device write.
 
-## Creation profile, not an API-selected interface
+## Original lab evidence
 
 Current evidence is operator-observed FPR1010 / FTD 7.6.6 Basic-user
 creation of an initially absent `198.51.100.251`, followed by scoped cleanup.
@@ -64,9 +144,9 @@ Agent-owned inventory must explicitly opt a device into a reviewed
 creation profile; missing/unknown/disabled profile means no addition. The
 existing removal-interface allowlist is not a creation profile. Never select
 the first allowlisted interface or silently assume `management` for the fleet.
-The implemented profile binds the recorded context and expected interface,
-which must also be allowed for observation/removal. Configuration is not proof
-of compatibility: the laboratory evidence must establish the actual profile.
+The original lab profile binds the recorded context and exact interface.
+The allowlisted profile binds the same context and the configured set of names.
+Validate the actual behavior on each supported device configuration.
 
 The API supplies only a typed IPv4 target on the device-bound cycle. Neither
 interface/context, CLI, a route, a destination/port selector nor raw source text
@@ -172,7 +252,8 @@ immutable batch/request linkage, per-occurrence verified-add attribution,
 Already-present/no-op distinction, opposite-action rejection and bounded progress.
 Its default-off admission flag does not enable the independent execution gate
 or select v3. See [Import Execution](import-execution.md) for the worker path.
-Never recreate completed imports after removal, disappearance or restart.
+Legacy one-time imports remain historical. Current managed rules can restore
+missing blocks until their maintenance is retired.
 SQLite events and sanitized structured logs must distinguish accepted, no-op,
 verified, refused and uncertain outcomes without logging pasted source.
 
@@ -201,6 +282,14 @@ logging precedes response transfer: a lost response can still be UNVERIFIED at
 the client, and must not cause replay or inferred database provenance.
 
 ## Deployment and rollback
+
+For the allowlisted profile, drain API work before replacing the agent. Verify
+that the paired API and agent accept the reviewed inventory while stopped.
+An older image cannot read the new profile. Restore a compatible inventory
+before rollback only if it still matches actual device behavior. Leave writes
+stopped if that is uncertain. Changing the profile cannot settle earlier jobs.
+
+### Historical v3 rollout
 
 For the agent/transport-only rollout, preserve paired API/agent images and a
 SQLite-safe backup. No schema/data reset is needed. Stop the API executor before agent replacement, upgrade the pair

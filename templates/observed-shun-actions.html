@@ -1,5 +1,6 @@
 {% macro removal(shun, identity, refresh, csrf_token, new_operation_key) %}
-{% if 'Operator' in identity.roles or 'Administrator' in identity.roles %}
+{% if shun.read_only is sameas true %}<span class="state-badge" title="This device reports a block on a read-only interface.">Read-only</span>
+{% elif 'Operator' in identity.roles or 'Administrator' in identity.roles %}
 {% if (refresh or {}).managed_policy_format == 2 %}
 {% if refresh.ready_removal_review_available is sameas true %}
 <form method="post" action="/ip-actions/unblock" class="observed-removal-review" data-open-action><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="target" value="{{ shun.device_id }}:{{ shun.ip }}"><button{% if shun.device_enabled is sameas false %} disabled{% endif %}>Unblock</button></form>
@@ -15,8 +16,10 @@
 {% macro actions(shun, identity, refresh, csrf_token, new_operation_key, actionable=true) %}
 <div class="row-ip-actions" aria-label="Actions for {{ shun.ip }} on {{ shun.device_hostname }}">
 {% if actionable %}{{ removal(shun, identity, refresh, csrf_token, new_operation_key) }}{% endif %}
+{% if shun.read_only is not sameas true %}
 {% if shun.maintained is sameas false and (refresh or {}).bulk_import_preparation_available is sameas true and ('Operator' in identity.roles or 'Administrator' in identity.roles) %}<a class="table-action" href="/managed-imports/v2?ip={{ shun.ip }}&amp;device_id={{ shun.device_id }}" title="Keep this IP blocked on the selected device and restore it if it disappears">Make managed</a>{% endif %}
 <a class="table-action" href="/protected-ips?ip={{ shun.ip }}" title="Automatically unblock this IP when detected">Protect</a>
+{% endif %}
 <a class="text-action" href="/shuns/{{ shun.ip }}#ip-actions">Details</a>
 </div>
 {% endmacro %}

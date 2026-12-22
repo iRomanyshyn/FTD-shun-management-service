@@ -83,3 +83,26 @@ def test_page_scope_and_original_pagination_are_honest_with_mixed_history():
     assert 'href="/managed-shuns?page=1&amp;revision=7"' in history
     assert 'href="/managed-shuns?page=3&amp;revision=7"' in history
     assert '&lt;img src=x onerror=alert(1)&gt;' in history and '<img src=x' not in html
+
+
+def test_read_only_managed_target_has_details_instead_of_device_actions():
+    html = render([entry(enabled=True, observed_present=True, read_only=True)])
+    assert 'Read-only' in html and '#ip-actions' in html
+    assert '/ip-actions/unblock' not in html and '>Protect</a>' not in html
+
+
+def test_same_ip_is_actionable_only_on_the_writable_device():
+    ip = '198.51.100.253'
+    targets = [entry(device_id=i, hostname=f'ftd-{i}', maintenance_enabled=True,
+                     observed_present=True) for i in (1, 2)]
+    rows = [{'device_id': i, 'device_hostname': f'ftd-{i}', 'ip': ip, 'interface': 'management',
+             'maintained': True, 'read_only': i == 1} for i in (1, 2)]
+    html = templates.env.get_template('detail.html').render(
+        identity=Identity('fixture', 'Operator', ('Operator',)), ip=ip, events=[],
+        shuns=rows, ip_scope={'targets': targets},
+        refresh={'devices': {'1': {}, '2': {}}, 'managed_policy_format': 2,
+                 'ready_removal_review_available': True, 'managed_policy_retirement_available': True})
+    first, second = html.split('data-ip-device="1"', 1)[1].split('data-ip-device="2"', 1)
+    assert 'Read-only' in first and '<form' not in first
+    assert '/ip-actions/unblock' in second and f'value="2:{ip}"' in second
+    assert '/ip-actions/unblock-everywhere' not in html and '/remove-all' not in html

@@ -370,3 +370,15 @@ def test_documented_restore_procedure_suspends_old_work(queue):
     assert not queue.has_pending()
     assert queue.mutations_suspended()
     assert any(e["event_type"] == "RECOVERY_MUTATIONS_SUSPENDED" for e in queue.store.list_events())
+
+
+def test_read_only_observation_prevents_admission_and_cancels_unsent_removal(queue):
+    target = IPv4Address('198.51.100.10')
+    enqueue(queue)
+    queue.store.read_only_interfaces = {1: frozenset({'management'})}
+    queue.store.record_observed_shun(1, target, 'management')
+    with pytest.raises(QueueConflict, match='read-only'):
+        enqueue(queue, 'bob')
+    assert queue.claim_cycle('worker', 135)
+    assert queue.claim_removal(1, 'worker', queue.cutoff()) is None
+    assert queue.status()['counts'] == {'CANCELLED': 1}

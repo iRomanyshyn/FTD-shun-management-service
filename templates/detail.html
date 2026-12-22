@@ -9,13 +9,14 @@
 {% if ip_context_enabled | default(false) and ip_context_target %}{% from "ip-context.html" import card %}
 <section id="ip-registration" data-live-region>{{ card(ip_context_target, ip_context) }}</section>{% endif %}
 
-<section id="protection-notice" data-live-region>{% if is_trusted_policy_ip %}<p class="protected-ip-notice"><strong>Protected IP.</strong>{% if environment_guard is defined and environment_guard.contains(ip) %} Protected by deployment configuration; change <code>FTD_SHUN_ENV_PROTECTED_NETWORKS</code> in <code>.env</code> to permit blocking.{% endif %} The service queues an unblock whenever a device check finds this IP blocked.</p>{% elif is_disabled_policy_ip %}<p class="disabled-protection-notice"><strong>Protection disabled{% if shuns %} — currently shunned{% endif %}.</strong> This address is saved in Protected IPs, but automatic unblocking is off.</p>{% endif %}</section>
+<section id="protection-notice" data-live-region>{% if is_trusted_policy_ip %}<p class="protected-ip-notice"><strong>Protected IP.</strong>{% if environment_guard is defined and environment_guard.contains(ip) %} Protected by deployment configuration; change <code>FTD_SHUN_ENV_PROTECTED_NETWORKS</code> in <code>.env</code> to permit blocking.{% endif %} Automatic unblocking applies only to writable device targets.</p>{% elif is_disabled_policy_ip %}<p class="disabled-protection-notice"><strong>Protection disabled{% if shuns %} — currently shunned{% endif %}.</strong> This address is saved in Protected IPs, but automatic unblocking is off.</p>{% endif %}</section>
+{% set read_only_devices = shuns | selectattr('read_only', 'sameas', true) | map(attribute='device_id') | list %}
 {% include "ip-actions.html" %}
 <h2>Device observations</h2>
-<p class="preview-help">Unblocking a device removes all verified matching interfaces on that device.</p>
+<p class="preview-help">Unblocking applies to all matching interfaces on a device. A read-only match prevents removal on that device.</p>
 <ul id="device-shuns" data-live-region>
 {% for shun in shuns %}{% set observed_since = shun.active_since_at | default(shun.first_seen_at) %}
-<li>{{ shun.device_hostname }} — {{ shun.interface }} — observed since <time class="local-timestamp" datetime="{{ observed_since }}">{{ observed_since }}</time>
+<li>{{ shun.device_hostname }} — {{ shun.interface }}{% if shun.read_only %} <span class="state-badge">Read-only</span>{% endif %} — observed since <time class="local-timestamp" datetime="{{ observed_since }}">{{ observed_since }}</time>
 {{ badge(shun) }}
 {% include "import-origin.html" %}
 {% if shun.manual_imports %}<details id="import-provenance-{{ shun.device_id }}-{{ shun.interface }}"><summary>Import provenance</summary>
@@ -27,7 +28,7 @@ Verified <time class="local-timestamp" datetime="{{ origin.verified_at }}">{{ or
 </li>{% else %}<li>No active shuns are currently recorded for this address.</li>{% endfor %}
 </ul>
 <section id="bulk-removal" data-live-region>
-{% if shuns and (refresh or {}).manual_mutations_available is not sameas false and shuns | selectattr('maintained', 'sameas', false) | list | length == shuns | length and ('Operator' in identity.roles or 'Administrator' in identity.roles) %}
+{% if shuns and not read_only_devices and (refresh or {}).manual_mutations_available is not sameas false and shuns | selectattr('maintained', 'sameas', false) | list | length == shuns | length and ('Operator' in identity.roles or 'Administrator' in identity.roles) %}
 <h2>Unblock everywhere</h2><form method="post" action="/shuns/{{ ip }}/remove-all" class="remove-all-form" data-queue-form data-open-action><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="request_id" value="{{ new_operation_key() }}"><button>Unblock on all devices…</button></form>
 {% endif %}
 </section>

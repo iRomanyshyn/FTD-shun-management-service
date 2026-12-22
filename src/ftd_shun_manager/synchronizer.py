@@ -545,6 +545,9 @@ class Synchronizer:
     def _admit_trusted(self, device_id: int, ips) -> None:
         if self._mutations_blocked or self.queue.mutations_suspended():
             return
+        if ips and device_id in self.store.read_only_interfaces:
+            with self.store._connection() as db:
+                ips = [ip for ip in ips if not self.store.read_only_pair(db, device_id, ip.packed)]
         for ip in ips:
             if not self.queue.has_target(device_id, ip):
                 try:

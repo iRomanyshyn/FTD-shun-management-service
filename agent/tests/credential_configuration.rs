@@ -344,3 +344,66 @@ fn batch_gate_is_literal_default_off_and_requires_existing_capabilities() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn explicit_allowlisted_profile_accepts_data_interfaces_without_management() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let path = fixture.0.join("devices.json");
+    let mut inventory: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    for (profile, interfaces, expected) in [
+        (
+            "single-vf-allowlisted-v1",
+            vec!["outside_907", "isp-b"],
+            true,
+        ),
+        ("single-vf-allowlisted-v1", vec![], false),
+        ("single-vf-allowlisted-v1", vec!["*"], false),
+        ("single-vf-allowlisted-v1", vec!["isp-b", "isp-b"], false),
+        ("single-vf-allowlisted-v2", vec!["outside_907"], false),
+        (
+            "fpr1010-766-single-vf-management-v1",
+            vec!["outside_907"],
+            false,
+        ),
+    ] {
+        inventory[0]["addition_profile"] = serde_json::json!(profile);
+        inventory[0]["allowed_interfaces"] = serde_json::json!(interfaces);
+        fs::write(&path, serde_json::to_vec(&inventory)?)?;
+        let output = fixture.run(
+            fixture
+                .command()
+                .env("FTD_SHUN_AGENT_BATCH_ADDITIONS_ENABLED", "true")
+                .env("FTD_SHUN_AGENT_ADDITIONS_ENABLED", "true")
+                .env("FTD_SHUN_AGENT_CYCLES_ENABLED", "true")
+                .env("FTD_SHUN_LARGE_SNAPSHOTS_ENABLED", "true")
+                .env("FTD_SHUN_AGENT_BATCH_SESSION_VERSION", "6"),
+        )?;
+        assert_eq!(
+            output.status.success(),
+            expected,
+            "{profile} {interfaces:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn read_only_names_must_be_safe_unique_and_disjoint() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let path = fixture.0.join("devices.json");
+    let mut inventory: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    for (names, expected) in [
+        (vec!["inside", "outside"], true),
+        (vec!["management"], false),
+        (vec!["inside", "inside"], false),
+        (vec!["outside *"], false),
+    ] {
+        inventory[0]["read_only_interfaces"] = serde_json::json!(names);
+        fs::write(&path, serde_json::to_vec(&inventory)?)?;
+        assert_eq!(
+            fixture.run(&mut fixture.command())?.status.success(),
+            expected
+        );
+    }
+    Ok(())
+}

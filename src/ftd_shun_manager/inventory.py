@@ -19,6 +19,7 @@ class PublicDevice:
     device: Device
     ssh_host_key: str
     allowed_interfaces: tuple[str, ...]
+    read_only_interfaces: tuple[str, ...] = ()
 
 
 def _read_inventory(path: Path) -> object:
@@ -66,7 +67,7 @@ def load_public_inventory(path: Path) -> tuple[PublicDevice, ...]:
     for entry in raw:
         if not isinstance(entry, dict):
             raise TypeError("every device inventory entry must be an object")
-        if entry.keys() - {"id", "hostname", "management_ip", "ssh_host_key", "allowed_interfaces", "addition_profile", "enabled"}:
+        if entry.keys() - {"id", "hostname", "management_ip", "ssh_host_key", "allowed_interfaces", "read_only_interfaces", "addition_profile", "enabled"}:
             raise ValueError("device inventory contains unknown fields; credentials belong in the agent-only mapping")
         device_id = entry.get("id")
         hostname = entry.get("hostname")
@@ -95,8 +96,13 @@ def load_public_inventory(path: Path) -> tuple[PublicDevice, ...]:
             or len(set(allowed_interfaces)) != len(allowed_interfaces)
         ):
             raise ValueError("device allowed_interfaces must be a unique, non-empty safe-name list")
-        if addition_profile is not None and (
-            addition_profile != "fpr1010-766-single-vf-management-v1" or "management" not in allowed_interfaces
+        read_only = entry.get("read_only_interfaces", [])
+        if (not isinstance(read_only, list) or any(not _valid_interface(name) for name in read_only)
+                or len(set(read_only)) != len(read_only) or not set(read_only).isdisjoint(allowed_interfaces)):
+            raise ValueError("device read_only_interfaces must be unique safe names separate from allowed_interfaces")
+        if addition_profile is not None and not (
+            addition_profile == "single-vf-allowlisted-v1"
+            or (addition_profile == "fpr1010-766-single-vf-management-v1" and "management" in allowed_interfaces)
         ):
             raise ValueError("device addition_profile is unknown or its interface is not allowlisted")
         if device_id in ids or hostname in hostnames or address in addresses:
@@ -105,7 +111,7 @@ def load_public_inventory(path: Path) -> tuple[PublicDevice, ...]:
         hostnames.add(hostname)
         addresses.add(address)
         devices.append(PublicDevice(Device(device_id, hostname, address, entry.get("enabled", True), addition_profile),
-                                    host_key, tuple(sorted(allowed_interfaces))))
+                                    host_key, tuple(sorted(allowed_interfaces)), tuple(sorted(read_only))))
     return tuple(sorted(devices, key=lambda entry: entry.device.id))
 
 

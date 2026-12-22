@@ -1,5 +1,71 @@
 # FTD Shun Management Service
 
+## Read-only shun interfaces — 2026-12-22
+
+API and agent load the same per-device inventory at startup. The optional
+`read_only_interfaces` list uses the same exact name grammar as the nonempty
+`allowed_interfaces` list. Reject duplicates and overlap. Full reads and ADD
+presence checks accept their union. Unknown interfaces still invalidate the
+read. Immediate creation proof requires a writable name for every new target.
+Deferred presence never proves creation. No wire or database change is needed.
+
+One active read-only match makes the device/IP indivisible for removal.
+Reject combined scopes before policy retirement, skip automatic unblocks
+and cancel unstarted removals when the target becomes read-only. The agent
+must independently validate the entire targeted pre-read against writable
+names before sending any removal. Existing managed policy survives changes
+to interface visibility. FTD chooses ADD placement, so pause additions
+where such placement could be inappropriate.
+
+## Interface mismatch diagnostics — 2026-12-22
+
+An interface mismatch invalidates the complete observation. The agent may
+include up to four distinct, syntactically valid names in its local rejection
+reason after validating the complete row layout and fields. Malformed data
+must not be echoed. No raw output, partial observation or additional fields
+cross the RPC boundary. Only an operator can change the inventory.
+
+## Device-specific shun interfaces — 2026-12-21
+
+The SSH destination and shun interface are independent. The inventory field
+`management_ip` selects the pinned SSH endpoint. A device can have several
+explicitly allowed shun interfaces and no interface named `management`.
+Both API and agent must recognize the same explicit addition profile. A missing
+profile never enables additions. The original lab profile still requires a
+`management` row for each newly verified ADD.
+
+The opt-in `single-vf-allowlisted-v1` profile accepts exactly one source-only
+row on any explicitly allowed interface per newly verified target. It keeps
+the exact `single_vf` acknowledgement and target preflight. No wildcard,
+automatic interface discovery, request-supplied name or interface-specific
+ADD command is permitted. The device chooses the interface. A successful
+immediate receipt must use the observed name. For grouped verification, bind
+each name to its IP and emit pairs in original claim order. Require the matching
+complete snapshot. Unknown names anywhere invalidate the read. Multiple
+interfaces for a newly added IP invalidate immediate creation proof.
+
+This leaves existing-block NOOP, per-interface removal, deferred presence
+evidence, session settlement and recovery unchanged. A profile change does
+not release a held executor. See [Addition Contract](manual/addition-contract.md).
+
+## Import draft write window — 2026-12-21
+
+Capture the proposed classification inputs in one SQLite read snapshot. End that
+snapshot before encoding the report. Compare `PRAGMA data_version` on the same
+connection inside the snapshot and again after acquiring `BEGIN IMMEDIATE`.
+No write on that connection may intervene. On another connection's commit,
+re-read the profile, enabled device labels, managed and protected revisions,
+protected addresses, selected observations and prior managed bindings under
+the writer lock. Rebuild from the locked inputs if they differ. Fail closed on
+invalid state. The version counter is local to this check and grants no authority.
+
+Keep reclamation, owner/global quota enforcement, the immutable header and
+every insert chunk in one write transaction. A failed chunk rolls back the
+entire save. Verification still covers the canonical header and every ordered
+member, including exclusions. Confirmation retains its existing full checks
+inside its own transaction. No transaction retry or device work follows from
+draft preparation.
+
 ## Offline recovery and active import cleanup — 2026-11-16
 
 Exact offline epoch recovery/classification must refuse while a whole-import

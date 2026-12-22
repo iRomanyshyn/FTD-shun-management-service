@@ -47,6 +47,7 @@ class Shun:
     manual_import_count: int = 0
     # None means classification was not requested, not unmanaged or unknown creation.
     maintained: bool | None = None
+    read_only: bool = False
 
 
 class HistoryWindowExpired(ValueError):
@@ -57,6 +58,23 @@ class Store:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.environment_protection = EnvironmentProtection.from_environment()
+
+        self.read_only_interfaces: dict[int, frozenset[str]] = {}
+
+    def configure_interfaces(self, inventory):
+        self.read_only_interfaces = {
+            entry.device.id: frozenset(entry.read_only_interfaces)
+            for entry in inventory if entry.read_only_interfaces
+        }
+
+    def read_only_pair(self, db, device_id, packed_ip):
+        """A device/IP unblock is indivisible, including mixed interface sets."""
+        names = self.read_only_interfaces.get(device_id)
+        if not names:
+            return False
+        return any(row[0] in names for row in db.execute(
+            "SELECT interface FROM shun_state WHERE device_id=? AND ip=? AND active=1",
+            (device_id, packed_ip)))
 
     def _open_database(self, timeout):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +322,7 @@ class Store:
                 row["active_since_at"],
                 tuple(origins.get(row["occurrence_id"], [])),
                 origin_counts.get(row["occurrence_id"], 0),
+                read_only=self.read_only_pair(db, row["device_id"], row["ip"]),
             )
             for row in rows
         ]

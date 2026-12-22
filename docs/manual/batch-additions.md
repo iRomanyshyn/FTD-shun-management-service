@@ -56,6 +56,16 @@ is still pending a durable known-absence/settlement contract. Missing/invalid
 first verification currently retains uncertainty. Never reinterpret a lost write
 reply or generic later presence as original creation proof.
 
+## Devices with multiple shun interfaces
+
+With the [allowlisted profile](addition-contract.md#choose-a-device-profile),
+two pending IPs can be verified on different interfaces in the same group.
+Each IP must match one source-only row. The agent pairs that IP with its
+observed interface before returning results in the original staging order.
+The client checks each pair against the complete snapshot. The order of the
+Cisco rows and the order of names in the inventory have no effect on this
+mapping. This also applies to v7 groups that use immediate verification.
+
 ## Historical v4 transport contract (still supported by the low-level agent/client)
 
 The grouped worker stages at most eight ADDs on one device's existing SSH
@@ -80,8 +90,8 @@ and requires existing additions/cycles/large-read gates and the validated device
 profile. The low-level Python client additionally requires explicit
 `batch_additions=True` with tracked/recoverable/settled addition cycles. The same
 environment flag selects the configured API's matching managed worker. It must
-be false for legacy/observation modes. Existing Compose `env_file` propagation
-supplies both API and agent; no new public port/HTTP endpoint is introduced.
+be false for legacy/observation modes. Explicit Compose mappings supply the flag to
+both API and agent; no new public port/HTTP endpoint is introduced.
 Defaults are false. Old clients retain their exact old version; no fallback.
 
 | Operation | Exact request | Response |

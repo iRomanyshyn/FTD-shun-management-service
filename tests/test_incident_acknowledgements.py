@@ -337,7 +337,7 @@ def test_retention_keeps_receipt_and_unknown_job_independently_of_audit_age(paus
 
 
 @pytest.mark.parametrize("field,value", [("confirm_ip", "198.51.100.252"), ("confirm_target_count", True),
-                                        ("case_id", "restoration:" + str(uuid4())), ("reason", "bad\nreason")])
+                                        pytest.param("case_id", "restoration:" + str(uuid4()), id="different-case"), ("reason", "bad\nreason")])
 def test_invalid_or_different_confirmation_cannot_commit(paused, field, value):
     migrate(paused)
     frozen = prepare(paused, "operation:" + job(paused))

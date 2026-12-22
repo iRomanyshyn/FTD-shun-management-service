@@ -28,6 +28,7 @@ fn verify_creation(output: &str, target: Ipv4Addr, allowed: &BTreeSet<String>) -
         allowed,
         addition::Profile::Fpr1010Management,
     )
+    .map(|_| ())
 }
 
 fn assess(

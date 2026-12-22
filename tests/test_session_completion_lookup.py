@@ -126,7 +126,8 @@ def test_missing_or_wrong_lookup_cannot_become_proof(tmp_path, fault):
     finally: pool.shutdown(wait=True)
 
 
-@pytest.mark.parametrize('owner', [None, '', str(uuid4()).upper(), 'not-a-uuid', str(UUID(int=0)), str(uuid4()).replace('-', '')])
+@pytest.mark.parametrize('owner', [None, '', str(uuid4()).upper(), 'not-a-uuid', str(UUID(int=0)), str(uuid4()).replace('-', '')],
+                         ids=['none', 'empty', 'uppercase', 'invalid', 'nil', 'hex'])
 def test_invalid_session_identity_never_connects(tmp_path, owner):
     with pytest.raises(ValueError): client(str(tmp_path / 'absent.sock')).open_tracked_cycle(7, owner)
     with pytest.raises(ValueError): client(str(tmp_path / 'absent.sock')).read_only_session_completed(7, owner)

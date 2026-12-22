@@ -1,17 +1,10 @@
 # Version-2 Durable Import Preparation API
 
-Status: implemented on the explicit compatible continuous API composition with
-existing exact v2/fenced storage and the existing optional preparation journal.
-**Not initialized, migrated, enabled or deployed in the lab.** This packet exposes
-non-authoritative drafts and proposal inspection, not standing confirmation,
-adoption, queue work or device execution. A separate
-[Web workspace](bulk-preparation-web.md) now connects drafts/reports/pure proposals
-and draft revocation. A separate independently gated
-[standing-confirmation surface](bulk-standing-confirmation.md) now saves suspended
-policy and reads owner receipts; no runtime selector or executable ADD is supplied.
-Read [Durable Preparations](managed-import-preparations.md),
-[Bulk Format](bulk-import-capacity.md), [Bulk Policy Storage](bulk-policy-storage.md)
-and [Continuous API](continuous-api.md) first.
+The continuous managed runtime uses this API for private drafts, reports and
+proposal inspection. It requires a compatible existing journal and managed
+registry. A draft cannot issue a command. See the [Web workflow](bulk-preparation-web.md),
+[concurrent edits and draft storage](managed-import-preparations.md),
+[bulk format](bulk-import-capacity.md) and [separate confirmation API](bulk-standing-confirmation.md).
 
 ## Scope and authority
 
@@ -24,9 +17,8 @@ journal as explicitly `initialized=false` with no writes.
 
 Status advertises `bulk_import_preparation_available=true` as support for this
 interface, **not journal readiness or policy/execution permission**. Inspect the
-owner-list initialization result before creating a draft. General managed/manual
-workflows and ADD/import admission/execution remain unavailable in this runtime.
-No extra execution gate is needed for a harmless draft, and none is enabled.
+owner-list initialization result before creating a draft. Confirmation and execution
+have their own profile and authorization checks.
 
 All responses are `Cache-Control: no-store`; private Unix-socket and trusted BFF
 actor boundaries remain unchanged. Actor fields must be supplied by trusted

@@ -55,6 +55,8 @@ def register(app,settings,*,render,identity_for,operator_for,client_for,form_for
 
     def prepare_review(request,identity,import_id):
         summary=read('/api/v2/import-unblocks/review/'+import_id)
+        if summary.get('read_only_owned'):
+            raise HTTPException(409,'This import includes blocks on read-only interfaces. No cleanup was accepted.')
         if summary.get('can_confirm') is not True:raise HTTPException(409,'No currently owned addresses are available, or cleanup storage is not initialized.')
         payload=canonical(import_id,summary['scope_digest'],summary['owned_count'],summary['reviewed_at'])
         try:

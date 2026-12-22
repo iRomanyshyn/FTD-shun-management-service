@@ -82,8 +82,7 @@ class BulkPolicyViews:
             FROM managed_shun_targets t JOIN devices d ON d.id=t.device_id
             JOIN managed_shun_requests r ON r.id=t.authorization_request_id ''' + suffix, parameters).fetchall()
 
-    @staticmethod
-    def _entries(db, rows):
+    def _entries(self, db, rows):
         from .device_reconciliation import present as reconciliations_present
         from .device_reconciliation import unresolved
         from .import_ownership import import_labels
@@ -107,6 +106,8 @@ class BulkPolicyViews:
             entry.pop('actor_roles_json')
             entry.update(metadata[key])
             pair = (row['device_id'], row['ip'])
+            if self.store.read_only_pair(db, *pair):
+                entry['read_only'] = True
             latest = db.execute('''SELECT a.state,a.generation,a.completed_at,a.job_id,
                 EXISTS(SELECT 1 FROM operation_jobs j WHERE j.id=a.job_id) AS job_present
                 FROM managed_bulk_attempts a WHERE a.device_id=? AND a.ip=?

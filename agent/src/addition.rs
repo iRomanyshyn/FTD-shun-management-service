@@ -8,23 +8,21 @@ pub(super) const VERSION: u8 = 3;
 pub(super) enum Profile {
     #[serde(rename = "fpr1010-766-single-vf-management-v1")]
     Fpr1010Management,
+    #[serde(rename = "single-vf-allowlisted-v1")]
+    SingleVfAllowlisted,
 }
 
 impl Profile {
-    pub(super) fn interface(self) -> &'static str {
-        match self {
-            Self::Fpr1010Management => "management",
-        }
-    }
-
     fn context(self) -> &'static str {
         match self {
-            Self::Fpr1010Management => "single_vf",
+            Self::Fpr1010Management | Self::SingleVfAllowlisted => "single_vf",
         }
     }
 
     pub(super) fn validate(self, allowed: &BTreeSet<String>) -> Result<()> {
-        if !allowed.contains(self.interface()) {
+        if allowed.is_empty()
+            || (self == Self::Fpr1010Management && !allowed.contains("management"))
+        {
             bail!("addition profile interface must be explicitly allowlisted");
         }
         Ok(())
@@ -73,18 +71,24 @@ pub(super) fn verify_creation(
     target: Ipv4Addr,
     allowed: &BTreeSet<String>,
     profile: Profile,
-) -> Result<()> {
+) -> Result<String> {
     profile.validate(allowed)?;
     validate_text(output)?;
-    let interfaces = parse_show_shun(output, target, allowed)?;
-    if interfaces != BTreeSet::from([profile.interface().to_owned()]) {
-        bail!("addition verification did not observe exactly the expected scope");
+    let mut interfaces = parse_show_shun(output, target, allowed)?;
+    if interfaces.len() != 1 {
+        bail!("addition verification did not observe exactly one interface");
     }
-    let expected = format!("shun ({}) {target} 0.0.0.0 0 0 0", profile.interface());
+    let interface = interfaces
+        .pop_first()
+        .context("missing addition interface")?;
+    if profile == Profile::Fpr1010Management && interface != "management" {
+        bail!("addition verification did not observe the configured interface");
+    }
+    let expected = format!("shun ({interface}) {target} 0.0.0.0 0 0 0");
     if output.split_ascii_whitespace().collect::<Vec<_>>()
         != expected.split_ascii_whitespace().collect::<Vec<_>>()
     {
         bail!("addition verification did not match source-only shun fields");
     }
-    Ok(())
+    Ok(interface)
 }

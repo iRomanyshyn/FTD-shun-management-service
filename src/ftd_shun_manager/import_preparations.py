@@ -12,6 +12,8 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from ipaddress import IPv4Address
+from itertools import chain
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from .import_preview import parse_blocklist
@@ -103,7 +105,10 @@ def _present(db):
 
 
 def _feed(digest, value):
-    raw = _json(value).encode("utf-8")
+    _feed_encoded(digest, _json(value).encode("utf-8"))
+
+
+def _feed_encoded(digest, raw):
     digest.update(len(raw).to_bytes(4, "big"))
     digest.update(raw)
 
@@ -146,6 +151,28 @@ def _confirmed_operation(db, row):
     return receipt["id"]
 
 
+def _retained_digest(db, plan_id, header):
+    from .member_digest import MemberDigest
+
+    digest = hashlib.sha256()
+    _feed(digest, header)
+    writer = MemberDigest(digest)
+    cursor = db.execute("SELECT * FROM import_preparation_targets WHERE plan_id=? ORDER BY device_id,ip", (plan_id,))
+    while members := cursor.fetchmany(PAGE_SIZE):
+        for member in members:
+            writer.feed(member)
+    return digest.hexdigest()
+
+
+class _DraftInputs(NamedTuple):
+    devices: list[sqlite3.Row]
+    managed_revision: int | None
+    protected_revision: int
+    protected: set[bytes]
+    observed: dict
+    managed: dict
+
+
 class ImportPreparations:
     def __init__(self, store, *, clock=None):
         self.store = store
@@ -165,7 +192,8 @@ class ImportPreparations:
     @staticmethod
     def _discard_inactive(db, timestamp):
         """Prepared reports are disposable; accepted policy/receipts are independent."""
-        rows = db.execute('SELECT * FROM import_preparation_plans ORDER BY created_at,id').fetchall()
+        rows = db.execute("""SELECT id, actor_subject, cancelled_at, expires_at
+            FROM import_preparation_plans ORDER BY created_at,id""").fetchall()
         if len(rows) > MAX_PLANS:
             raise PreparationUnavailable('Retained preparation storage exceeds its supported bound.')
         discard = [row['id'] for row in rows if row['cancelled_at'] or row['expires_at'] <= timestamp
@@ -201,71 +229,107 @@ class ImportPreparations:
         current = self.clock()
         created, expires = _stamp(current), _stamp(current + LIFETIME)
         plan_id = str(uuid4())
+        header = {
+            "version": 1, "scope": "managed_import_preparation", "plan_id": plan_id,
+            "actor_subject": subject, "actor_display_name": display_name, "actor_roles": sorted(roles),
+            "created_at": created, "expires_at": expires, "label": label, "reason": reason,
+            "address_count": len(ips), "ignored_lines": parsed["ignored_lines"],
+            "source_row_count": len(parsed["rows"]),
+            "source_counts": dict(Counter(row["status"] for row in parsed["rows"])),
+            "line_report": [{key: row[key] for key in ("line", "ip", "status", "source_lines", "reason")}
+                            for row in parsed["rows"]],
+        }
+        del parsed
         with self.store._connection() as db:
+            # Release the WAL snapshot before formatting and hashing up to 100k pairs.
+            db.execute("BEGIN")
+            version = db.execute("PRAGMA data_version").fetchone()[0]
+            inputs = self._draft_inputs(db, device_ids, ips)
+            db.commit()
+            header_json, members, value = self._encode_draft(header, inputs, ips)
+
+            # Compare only on this connection, after taking the writer slot. An
+            # intervening commit may be unrelated (e.g. another owner's draft).
             db.execute("BEGIN IMMEDIATE")
-            if not _present(db):
-                raise PreparationUnavailable("Preparation journal is not initialized.")
+            if db.execute("PRAGMA data_version").fetchone()[0] != version:
+                current_inputs = self._draft_inputs(db, device_ids, ips)
+                if current_inputs != inputs:
+                    # Rebuild once from the locked state, before any journal writes.
+                    del members, inputs, header_json
+                    header_json, members, value = self._encode_draft(header, current_inputs, ips)
             self._discard_inactive(db, created)
             if (db.execute("SELECT COUNT(*) FROM import_preparation_plans").fetchone()[0] >= MAX_PLANS
                     or db.execute("SELECT COUNT(*) FROM import_preparation_plans WHERE actor_subject=?",
                                   (subject,)).fetchone()[0] >= MAX_OWNER_PLANS):
                 raise PreparationCapacity("Too many active reviews. Finish or cancel an existing draft, or wait for its ten-minute expiry.")
-            state = self._managed_state(db)  # Unknown is never an invented unmanaged set.
-            marks = ",".join("?" for _ in device_ids)
-            devices = db.execute(f"SELECT id,hostname FROM devices WHERE enabled=1 AND id IN ({marks}) ORDER BY id",
-                                 device_ids).fetchall()
-            if len(devices) != len(device_ids):
-                raise PreparationUnavailable("Select enabled configured devices only.")
-            protected = {row[0] for row in db.execute("SELECT ip FROM protected_ips WHERE enabled=1")}
-            protection = db.execute("SELECT revision FROM protected_policy WHERE id=1").fetchone()[0]
-            observed, managed = {}, {}
-            for offset in range(0, len(ips), 400):
-                chunk = ips[offset:offset + 400]
-                ip_marks = ",".join("?" for _ in chunk)
-                parameters = [*device_ids, *(ip.packed for ip in chunk)]
-                observed.update({(r[0], r[1]): r[2] for r in db.execute(f"""SELECT device_id,ip,MAX(last_seen_at)
-                    FROM shun_state WHERE active=1 AND device_id IN ({marks}) AND ip IN ({ip_marks}) GROUP BY device_id,ip""", parameters)})
-                if state is not None:
-                    managed.update({(r["device_id"], r["ip"]): r for r in db.execute(f"""SELECT *
-                        FROM managed_shun_targets WHERE device_id IN ({marks}) AND ip IN ({ip_marks})""", parameters)})
-            members = []
-            for device in devices:
-                for ip in ips:
-                    key = device["id"], ip.packed
-                    old = managed.get(key)
-                    maintained = bool(old and old["enabled"])
-                    kind = ("EXCLUDED_PROTECTED" if ip.packed in protected or self.store.environment_protection.contains(ip) else "ALREADY_MANAGED" if maintained
-                            else "PROPOSE_ADOPT" if key in observed else "PROPOSE_ADD")
-                    members.append({"device_id": device["id"], "ip": str(ip), "classification": kind,
-                        "observed_at": observed.get(key), "managed_enabled": maintained,
-                        "previous_intent_id": old["intent_id"] if old else None,
-                        "previous_generation": old["generation"] if old else None,
-                        "previous_authorization_request_id": old["authorization_request_id"] if old else None})
-            counts = Counter(member["classification"] for member in members)
-            header = {"version": 1, "scope": "managed_import_preparation", "plan_id": plan_id,
-                "actor_subject": subject, "actor_display_name": display_name, "actor_roles": sorted(roles),
-                "created_at": created, "expires_at": expires, "label": label, "reason": reason,
-                "managed_initialized": state is not None, "managed_revision": state["revision"] if state else 0,
-                "protected_revision": protection, "devices": [dict(device) for device in devices],
-                "target_count": len(members), "address_count": len(ips), "ignored_lines": parsed["ignored_lines"],
-                "source_row_count": len(parsed["rows"]), "source_counts": dict(Counter(row["status"] for row in parsed["rows"])),
-                "classification_counts": {kind: counts[kind] for kind in _CLASSES},
-                "line_report": [{key: row[key] for key in ("line", "ip", "status", "source_lines", "reason")} for row in parsed["rows"]]}
-            header_json = _json(header)
-            if len(header_json.encode("utf-8")) > MAX_HEADER_BYTES:
-                raise PreparationCapacity("Prepared report exceeds its 32 MiB storage bound.")
-            digest = hashlib.sha256()
-            _feed(digest, header)
-            for member in members:
-                _feed(digest, member)
-            value = digest.hexdigest()
             db.execute("INSERT INTO import_preparation_plans VALUES (?,?,?,?,NULL,?,?,?)",
                        (plan_id, subject, created, expires, header_json, len(members), value))
-            db.executemany("INSERT INTO import_preparation_targets VALUES (?,?,?,?,?,?,?,?,?)", (
-                (plan_id, member["device_id"], IPv4Address(member["ip"]).packed, member["classification"], member["observed_at"],
-                 int(member["managed_enabled"]), member["previous_intent_id"], member["previous_generation"],
-                 member["previous_authorization_request_id"]) for member in members))
+            # Keep each statement below 999 parameters and all chunks in the same transaction.
+            for offset in range(0, len(members), 100):
+                chunk = members[offset:offset + 100]
+                placeholders = ",".join(["(?,?,?,?,?,?,?,?,?)"] * len(chunk))
+                db.execute(f"INSERT INTO import_preparation_targets VALUES {placeholders}",
+                           tuple(chain.from_iterable(chunk)))
         return {"plan_id": plan_id, "digest": value, "target_count": len(members), "can_execute": False}
+
+    def _draft_inputs(self, db, device_ids, ips):
+        if not _present(db):
+            raise PreparationUnavailable("Preparation journal is not initialized.")
+        state = self._managed_state(db)  # Unknown is never an invented unmanaged set.
+        marks = ",".join("?" for _ in device_ids)
+        devices = db.execute(f"SELECT id,hostname FROM devices WHERE enabled=1 AND id IN ({marks}) ORDER BY id",
+                             device_ids).fetchall()
+        if len(devices) != len(device_ids):
+            raise PreparationUnavailable("Select enabled configured devices only.")
+        protected = {row[0] for row in db.execute("SELECT ip FROM protected_ips WHERE enabled=1")}
+        protection = db.execute("SELECT revision FROM protected_policy WHERE id=1").fetchone()[0]
+        observed, managed = {}, {}
+        for offset in range(0, len(ips), 400):
+            chunk = ips[offset:offset + 400]
+            ip_marks = ",".join("?" for _ in chunk)
+            parameters = [*device_ids, *(ip.packed for ip in chunk)]
+            observed.update({(r[0], r[1]): r[2] for r in db.execute(f"""SELECT device_id,ip,MAX(last_seen_at)
+                FROM shun_state WHERE active=1 AND device_id IN ({marks}) AND ip IN ({ip_marks}) GROUP BY device_id,ip""", parameters)})
+            if state is not None:
+                managed.update({(r["device_id"], r["ip"]): r for r in db.execute(f"""SELECT device_id,ip,enabled,intent_id,generation,authorization_request_id
+                    FROM managed_shun_targets WHERE device_id IN ({marks}) AND ip IN ({ip_marks})""", parameters)})
+        return _DraftInputs(devices, state["revision"] if state else None, protection,
+                            protected, observed, managed)
+
+    def _encode_draft(self, header, inputs, ips):
+        members = []
+        counts = Counter()
+        for device in inputs.devices:
+            for ip in ips:
+                key = device["id"], ip.packed
+                old = inputs.managed.get(key)
+                maintained = bool(old and old["enabled"])
+                if ip.packed in inputs.protected or self.store.environment_protection.contains(ip):
+                    kind = "EXCLUDED_PROTECTED"
+                elif maintained:
+                    kind = "ALREADY_MANAGED"
+                else:
+                    kind = "PROPOSE_ADOPT" if key in inputs.observed else "PROPOSE_ADD"
+                counts[kind] += 1
+                members.append((header["plan_id"], *key, kind, inputs.observed.get(key), int(maintained),
+                                old["intent_id"] if old else None, old["generation"] if old else None,
+                                old["authorization_request_id"] if old else None))
+        header_json = _json({
+            **header, "managed_initialized": inputs.managed_revision is not None,
+            "managed_revision": inputs.managed_revision or 0, "protected_revision": inputs.protected_revision,
+            "devices": [dict(device) for device in inputs.devices], "target_count": len(members),
+            "classification_counts": {kind: counts[kind] for kind in _CLASSES},
+        })
+        raw = header_json.encode("utf-8")
+        if len(raw) > MAX_HEADER_BYTES:
+            raise PreparationCapacity("Prepared report exceeds its 32 MiB storage bound.")
+        digest = hashlib.sha256()
+        _feed_encoded(digest, raw)
+        for _, device_id, packed, kind, observed, enabled, intent, generation, request in members:
+            _feed(digest, {"device_id": device_id, "ip": str(IPv4Address(packed)), "classification": kind,
+                           "observed_at": observed, "managed_enabled": bool(enabled), "previous_intent_id": intent,
+                           "previous_generation": generation, "previous_authorization_request_id": request})
+        return header_json, members, digest.hexdigest()
 
     def _plan(self, db, plan_id, subject):
         try:
@@ -385,13 +449,8 @@ class ImportPreparations:
         if not isinstance(expected_digest, str) or len(expected_digest) != 64 or not expected_digest.isascii():
             raise PreparationUnavailable("Invalid preparation digest.")
         row, header = self._plan(db, plan_id, subject)
-        digest = hashlib.sha256()
-        _feed(digest, header)
-        cursor = db.execute("SELECT * FROM import_preparation_targets WHERE plan_id=? ORDER BY device_id,ip", (plan_id,))
-        while members := cursor.fetchmany(PAGE_SIZE):
-            for member in members:
-                _feed(digest, _member(member))
-        if not hmac.compare_digest(expected_digest, row["digest"]) or not hmac.compare_digest(digest.hexdigest(), expected_digest):
+        actual = _retained_digest(db, plan_id, header)
+        if not hmac.compare_digest(expected_digest, row["digest"]) or not hmac.compare_digest(actual, expected_digest):
             raise PreparationUnavailable("Preparation digest does not match retained scope.")
         return row, header
 

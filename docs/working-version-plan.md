@@ -16,7 +16,7 @@ the older findings were invalid.
 | Non-removable special-address floor | Operator chose explicit `.env` ranges instead. API/agent enforcement and automatic unblocking are implemented; inventory/source addresses must be configured, not guessed. See manual/environment-protection.md. |
 | Protected-IP role restrictions/MFA | Deliberately differs: the operator admitted all signed-in users to policy editing. Keep real actor/CSRF/revision controls; no silent role, group or MFA deployment change. |
 | Common secret environment and missing browser headers | Fixed and deployed in v0.15.1; retain scoped environments and tested CSP/HTTPS policies. |
-| SQLite connections/contention | v0.18.2 makes five-second waiting/FULL durability explicit, avoids redundant WAL selection and logs typed contention; real writer/snapshot regressions added. No general contention-elimination claim. See manual/result-storage-retry.md. |
+| SQLite connections/contention | v0.18.2 makes five-second waiting/FULL durability explicit, avoids redundant WAL selection and logs typed contention; real writer/snapshot regressions added. v0.18.3 shortens the draft write window. Confirmation and cancellation still need separate measurements. See manual/result-storage-retry.md. |
 | Unknown ADD inferred VERIFIED from later presence | Rejected as creation evidence: v7 separates OBSERVED_PRESENT from VERIFIED, requires causal reads and never replays old unknowns. Missing-proof recovery retains its original audit; new work needs current authority. |
 | Throughput/per-IP SSH login | Existing 33-target FPR acceptance uses one ADD session and measures about 15 confirmed IP/min from visit start; CLI/preflights dominate. No 100k throughput or controlled v6/v7 speedup claim. |
 | Remove versions 1–6 | Main still uses v6. Retire obsolete paths only after deliberate tested fresh-profile cutover; pre-release freedom does not permit breaking the active executor. |
@@ -611,6 +611,10 @@ conversion is no longer required. See
 Keep device configuration outside the Web UI. `.env` points to `devices.json`;
 the inventory contains stable internal IDs, display names, connection addresses
 (IP or DNS), ports, enabled state and pinned SSH host-key configuration.
+
+Maintain `allowed_interfaces` manually for each device. A name added or renamed
+on one FTD has no effect on any other device. Never learn permissions from
+observed shuns. See [device profiles and interface changes](manual/addition-contract.md).
 
 SQLite links observations, history and managed authority to stable device IDs.
 Changing a connection address preserves those links. Configuration is reloaded

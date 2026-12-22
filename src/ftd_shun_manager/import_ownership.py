@@ -85,7 +85,7 @@ class ImportOwnership:
         from .device_reconciliation import unresolved
 
         members = MEMBERS.replace('__UNRESOLVED_JOB__', unresolved(db, 'j.id'))
-        observed = pending = disabled = protected = attention = 0
+        observed = pending = disabled = protected = attention = read_only = 0
         digest = hashlib.sha256(b'ftd-shun-manager:current-import-ownership:v1\n')
         digest.update(json.dumps([key, metadata['revision'], root['payload_digest']], separators=(',', ':')).encode())
         # Whole-scope counts/digest stream in bounded chunks; never send all
@@ -100,6 +100,8 @@ class ImportOwnership:
                 summary[row['ownership']] += 1
                 if row['ownership'] in OWNED:
                     observed += bool(row['observed_present'])
+                    if row['observed_present'] and self.store.read_only_pair(db, row['device_id'], row['ip']):
+                        read_only += 1
                     pending += row['pending_jobs']
                     disabled += not row['device_enabled']
                     protected += bool(row['protected'])
@@ -123,12 +125,14 @@ class ImportOwnership:
                 'intent_id','authorization_request_id','current_import_id','current_generation','pending_jobs')}
             target.update(ip=str(IPv4Address(row['ip'])), device_enabled=bool(row['device_enabled']),
                 observed_present=bool(row['observed_present']), protected=bool(row['protected']), attention=bool(row['attention']))
+            if self.store.read_only_pair(db, row['device_id'], row['ip']):
+                target['read_only'] = True
             targets.append(target)
         return {'import': import_labels(db, [key])[key], 'managed_revision': metadata['revision'],
             'as_of': datetime.now(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z'),
             'counts': summary, 'member_count': total, 'owned_count': owned, 'observed_owned': observed,
             'absent_owned': owned-observed, 'pending_jobs': pending, 'disabled_owned': disabled,
-            'attention_owned': attention,
+            'attention_owned': attention, **({'read_only_owned': read_only} if read_only else {}),
             'protected_owned': protected, 'scope_digest': digest.hexdigest(), 'scope': scope,
             'page': page, 'pages': pages, 'page_size': 100, 'selected_count': selected, 'targets': targets,
             'read_only': True, 'device_work_admitted': False, 'can_execute': False}

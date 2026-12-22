@@ -45,7 +45,7 @@
 {% endif %}
 
 <section id="active-shuns" data-live-region data-ip-context-list aria-labelledby="active-shuns-heading">
-<div class="section-heading"><h2 id="active-shuns-heading">{{ 'Current unmanaged shuns' if unmanaged_view else 'Current active shuns' }}</h2>{% call topic('shun-order-help', 'Protected first · newest observations first', kind='list-help') %}<p>Protected IPs (including disabled) first; newest detections first. Times reflect service observations, not device creation. Live list: new detections and removals may move entries between pages. IP search checks the whole retained dataset, not just this page.</p>{% endcall %}</div>
+<div class="section-heading"><h2 id="active-shuns-heading">{{ 'Current unmanaged shuns' if unmanaged_view else 'Current active shuns' }}</h2>{% call topic('shun-order-help', 'Protected first · newest observations first', kind='list-help') %}<p>Protected IPs (including disabled) first; newest detections first. Times reflect service observations, not device creation. Read-only means at least one matching interface on that device is observation-only. The service will not remove this block. Live list: new detections and removals may move entries between pages. IP search checks the whole retained dataset, not just this page.</p>{% endcall %}</div>
 {% if shun_pagination %}
 {% set page_params = {'q': search_query} if search_query else {} %}
 {% set page_summary = 'Page ' ~ shun_pagination.page ~ ' of ' ~ shun_pagination.pages ~ ' · ' ~ shun_pagination.total ~ (' unmanaged observations' if unmanaged_view else ' active shuns') ~ ' · 100 per page' %}

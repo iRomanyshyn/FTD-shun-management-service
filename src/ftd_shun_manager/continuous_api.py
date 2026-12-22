@@ -141,6 +141,7 @@ class ContinuousApiRuntime:
             from .configured_runtime import checked_inventory
 
             self._inventory_snapshot = checked_inventory(self.store, self._inventory_path, self._inventory_snapshot)
+            self.store.configure_interfaces(self._inventory_snapshot)
             if self.managed_execution and (expected_ids != frozenset(device.id for device in devices)
                     or any(entry.device.enabled and entry.device.addition_profile is None for entry in self._inventory_snapshot)):
                 raise ValueError('Managed execution requires explicit profiles for its entire enabled device scope.')

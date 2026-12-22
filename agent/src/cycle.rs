@@ -174,7 +174,7 @@ trait Console {
         _: Ipv4Addr,
         _: &BTreeSet<String>,
         _: addition::Profile,
-    ) -> Result<()> {
+    ) -> Result<String> {
         bail!("console addition verification is unavailable")
     }
     async fn verify_adds(
@@ -182,7 +182,7 @@ trait Console {
         _: &[Ipv4Addr],
         _: &BTreeSet<String>,
         _: addition::Profile,
-    ) -> Result<BTreeSet<ObservedShun>> {
+    ) -> Result<batch_addition::VerifiedGroup> {
         bail!("console batch verification is unavailable")
     }
 }
@@ -216,7 +216,7 @@ impl Console for SshSession {
         ip: Ipv4Addr,
         allowed: &BTreeSet<String>,
         profile: addition::Profile,
-    ) -> Result<()> {
+    ) -> Result<String> {
         addition::verify_creation(&self.show_shun(ip).await?, ip, allowed, profile)
     }
     async fn verify_adds(
@@ -224,7 +224,7 @@ impl Console for SshSession {
         targets: &[Ipv4Addr],
         allowed: &BTreeSet<String>,
         profile: addition::Profile,
-    ) -> Result<BTreeSet<ObservedShun>> {
+    ) -> Result<batch_addition::VerifiedGroup> {
         batch_addition::verify(
             &self.run(CiscoOperation::ListShuns).await?,
             targets,
@@ -236,7 +236,9 @@ impl Console for SshSession {
 
 struct Cycle<C> {
     console: C,
+    // Read operations see the union. Only allowed may authorize writes.
     allowed: BTreeSet<String>,
+    readable: Option<BTreeSet<String>>,
     started: Instant,
     timeout: Duration,
     commands: usize,
@@ -294,7 +296,10 @@ impl<C: Console> Cycle<C> {
             bail!("cycle snapshot command budget exhausted");
         }
         self.commands += 1;
-        let entries = self.console.snapshot(&self.allowed).await?;
+        let entries = self
+            .console
+            .snapshot(self.readable.as_ref().unwrap_or(&self.allowed))
+            .await?;
         self.observed_entries = entries.len();
         if self.version >= snapshot::VERSION {
             return snapshot::encode_versioned(entries, opcode, sequence, self.version);
@@ -394,7 +399,11 @@ impl<C: Console> Cycle<C> {
                     return Ok((vec![vec![2, self.version, ADD, seq]], false));
                 }
                 self.commands += 1;
-                if self.console.addition_present(ip, &self.allowed).await? {
+                if self
+                    .console
+                    .addition_present(ip, self.readable.as_ref().unwrap_or(&self.allowed))
+                    .await?
+                {
                     return Ok((vec![vec![0, self.version, ADD, seq, 0]], false));
                 }
                 if self.observed_entries >= snapshot::MAX_ENTRIES {
@@ -403,9 +412,9 @@ impl<C: Console> Cycle<C> {
                 self.commands += 1;
                 self.console.add(ip, profile).await?;
                 self.commands += 1;
-                self.console.verify_add(ip, &self.allowed, profile).await?;
+                let interface = self.console.verify_add(ip, &self.allowed, profile).await?;
                 self.observed_entries += 1;
-                let name = profile.interface().as_bytes();
+                let name = interface.as_bytes();
                 let mut response = vec![0, self.version, ADD, seq, 1, name.len() as u8];
                 response.extend(name);
                 Ok((vec![response], false))
@@ -434,7 +443,11 @@ impl<C: Console> Cycle<C> {
                     ));
                 }
                 self.commands += 1;
-                if self.console.addition_present(ip, &self.allowed).await? {
+                if self
+                    .console
+                    .addition_present(ip, self.readable.as_ref().unwrap_or(&self.allowed))
+                    .await?
+                {
                     return Ok((
                         vec![vec![0, self.version, batch_addition::STAGE, seq, 0]],
                         false,
@@ -468,17 +481,17 @@ impl<C: Console> Cycle<C> {
                     bail!("invalid pending verification or insufficient verification/END budget");
                 }
                 self.commands += 1;
-                let entries = self
+                let group = self
                     .console
-                    .verify_adds(&self.pending_additions, &self.allowed, profile)
+                    .verify_adds(
+                        &self.pending_additions,
+                        self.readable.as_ref().unwrap_or(&self.allowed),
+                        profile,
+                    )
                     .await?;
-                let mut frames = vec![batch_addition::receipt(
-                    &self.pending_additions,
-                    profile,
-                    seq,
-                    self.version,
-                    opcode,
-                )];
+                group.require_writable(&self.allowed)?;
+                let mut frames = vec![group.receipt(seq, self.version, opcode)];
+                let entries = group.entries;
                 let count = entries.len();
                 frames.extend(snapshot::encode_versioned(
                     entries,
@@ -605,6 +618,8 @@ pub(super) fn handle(
     let mut cycle = Cycle {
         console: session,
         allowed: device.allowed_interfaces.clone(),
+        readable: (!device.read_only_interfaces.is_empty())
+            .then(|| &device.allowed_interfaces | &device.read_only_interfaces),
         started,
         timeout: step_timeout,
         commands: 0,
@@ -1139,7 +1154,7 @@ mod tests {
             ip: Ipv4Addr,
             allowed: &BTreeSet<String>,
             profile: addition::Profile,
-        ) -> Result<()> {
+        ) -> Result<String> {
             self.add_reads += 1;
             if self.slow_verify {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1162,6 +1177,7 @@ mod tests {
                 ..Default::default()
             },
             allowed: BTreeSet::from(["outside".into()]),
+            readable: None,
             started: Instant::now(),
             timeout: Duration::from_secs(45),
             commands: 1,
@@ -1183,6 +1199,36 @@ mod tests {
         cycle.allowed = BTreeSet::from(["management".into()]);
         cycle.console.interfaces.clear();
         cycle
+    }
+
+    #[tokio::test]
+    async fn read_only_interface_blocks_mixed_removal_before_any_write() -> Result<()> {
+        let mut cycle = addition_fixture();
+        cycle.allowed = BTreeSet::from(["outside".into()]);
+        cycle.readable = Some(BTreeSet::from(["outside".into(), "management".into()]));
+        cycle.console.interfaces = BTreeSet::from(["outside".into(), "management".into()]);
+        assert!(
+            cycle
+                .execute(&[REMOVE, 3, 1, 198, 51, 100, 251])
+                .await
+                .is_err()
+        );
+        assert_eq!(cycle.console.writes, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v3_returns_the_verified_interface_without_assuming_management() -> Result<()> {
+        let mut cycle = addition_fixture();
+        cycle.addition_profile = Some(addition::Profile::SingleVfAllowlisted);
+        cycle.allowed = BTreeSet::from(["inside".into(), "outside_907".into()]);
+        cycle.console.verify_override =
+            Some("shun (outside_907) 198.51.100.251 0.0.0.0 0 0 0".into());
+        let result = cycle.execute(&[ADD, 3, 1, 198, 51, 100, 251]).await?;
+        let mut expected = vec![0, 3, ADD, 1, 1, 11];
+        expected.extend(b"outside_907");
+        assert_eq!(result.0, vec![expected]);
+        Ok(())
     }
 
     #[tokio::test]
@@ -1389,6 +1435,7 @@ mod tests {
                         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                     )?,
                     allowed_interfaces: BTreeSet::from(["management".into()]),
+                    read_only_interfaces: BTreeSet::new(),
                     enabled: true,
                     addition_profile: None,
                 },

@@ -79,6 +79,7 @@ struct Device {
     management_ip: Ipv4Addr,
     pinned_host_key: PublicKey,
     allowed_interfaces: BTreeSet<String>,
+    read_only_interfaces: BTreeSet<String>,
     enabled: bool,
     addition_profile: Option<addition::Profile>,
 }
@@ -99,6 +100,8 @@ struct InventoryDevice {
     #[serde(default = "enabled_by_default")]
     enabled: bool,
     allowed_interfaces: Vec<String>,
+    #[serde(default)]
+    read_only_interfaces: Vec<String>,
     #[serde(default)]
     addition_profile: Option<addition::Profile>,
 }
@@ -149,6 +152,18 @@ impl Agent {
                     bail!("device {} has duplicate allowed interfaces", entry.id);
                 }
             }
+            let mut read_only_interfaces = BTreeSet::new();
+            for interface in entry.read_only_interfaces {
+                if !is_safe_interface(&interface)
+                    || allowed_interfaces.contains(&interface)
+                    || !read_only_interfaces.insert(interface)
+                {
+                    bail!(
+                        "device {} has invalid or overlapping read-only interfaces",
+                        entry.id
+                    );
+                }
+            }
             if devices
                 .insert(
                     entry.id,
@@ -156,6 +171,7 @@ impl Agent {
                         management_ip: entry.management_ip,
                         pinned_host_key: host_key,
                         allowed_interfaces,
+                        read_only_interfaces,
                         enabled: entry.enabled,
                         addition_profile: entry.addition_profile,
                     },
@@ -292,7 +308,8 @@ impl Agent {
             .context("unknown or disabled device")?;
         let mut session = self.connect_device(device_id).await?;
         session.large_snapshots = large;
-        let entries = session.list_shuns(&device.allowed_interfaces).await?;
+        let readable = &device.allowed_interfaces | &device.read_only_interfaces;
+        let entries = session.list_shuns(&readable).await?;
         session.close().await;
         Ok(entries)
     }
@@ -655,6 +672,8 @@ fn parse_show_shun_entries(
     output: &str,
     allowed_interfaces: &BTreeSet<String>,
 ) -> Result<BTreeSet<ObservedShun>> {
+    const MAX_REPORTED_NAMES: usize = 4;
+    let mut unexpected = Vec::new();
     let mut entries = BTreeSet::new();
     for line in output.lines() {
         let line = line.trim();
@@ -667,8 +686,8 @@ fn parse_show_shun_entries(
         let (interface, fields) = remainder
             .split_once(") ")
             .context("malformed FTD shun entry")?;
-        if !is_safe_interface(interface) || !allowed_interfaces.contains(interface) {
-            bail!("FTD reported an interface outside the configured allowlist");
+        if !is_safe_interface(interface) {
+            bail!("FTD reported an invalid shun interface name");
         }
         let fields: Vec<&str> = fields.split_ascii_whitespace().collect();
         if fields.len() != 5 {
@@ -685,6 +704,14 @@ fn parse_show_shun_entries(
                 .parse::<u16>()
                 .context("FTD shun entry contained an invalid numeric field")?;
         }
+        // Keep one extra distinct name to signal truncation. Never return a
+        // partial snapshot or derive permissions from device output.
+        if unexpected.len() <= MAX_REPORTED_NAMES
+            && !allowed_interfaces.contains(interface)
+            && !unexpected.contains(&interface)
+        {
+            unexpected.push(interface);
+        }
         if !entries.insert(ObservedShun {
             target,
             interface: interface.to_owned(),
@@ -694,6 +721,15 @@ fn parse_show_shun_entries(
         if entries.len() > snapshot::MAX_ENTRIES {
             bail!("FTD shun snapshot has too many entries");
         }
+    }
+    if !unexpected.is_empty() {
+        let more = unexpected.len() > MAX_REPORTED_NAMES;
+        unexpected.truncate(MAX_REPORTED_NAMES);
+        bail!(
+            "FTD reported shun interfaces outside the configured allowlist: {}{}",
+            unexpected.join(", "),
+            if more { " (more omitted)" } else { "" }
+        );
     }
     Ok(entries)
 }
@@ -1314,6 +1350,7 @@ mod tests {
                             ),
                             pinned_host_key: key.clone(),
                             allowed_interfaces: BTreeSet::from(["management".into()]),
+                            read_only_interfaces: BTreeSet::new(),
                             enabled: true,
                             addition_profile: None,
                         },
@@ -1940,6 +1977,36 @@ mod tests {
                 },
             ])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_interface_diagnostic_is_bounded_and_contains_only_validated_names() -> Result<()> {
+        let mut output = String::from("shun (outside) 192.0.2.1 0.0.0.0 0 0 0\n");
+        for (i, name) in ["WAN-1", "dmz", "WAN-1", "isp_b", "uplink.3", "extra"]
+            .iter()
+            .enumerate()
+        {
+            output.push_str(&format!("shun ({name}) 198.51.100.{i} 0.0.0.0 0 0 0\n"));
+        }
+        let error = parse_show_shun_entries(&output, &interfaces())
+            .err()
+            .context("unknown interface accepted")?;
+        assert_eq!(
+            error.to_string(),
+            "FTD reported shun interfaces outside the configured allowlist: WAN-1, dmz, isp_b, uplink.3 (more omitted)"
+        );
+        for malformed in [
+            "shun (private name) 192.0.2.1 0.0.0.0 0 0 0",
+            "shun (private) incomplete",
+            "shun (private) invalid 0.0.0.0 0 0 0",
+            "shun (private) 192.0.2.1 0.0.0.0 0 0 invalid",
+        ] {
+            let error = parse_show_shun_entries(malformed, &interfaces())
+                .err()
+                .context("malformed row accepted")?;
+            assert!(!error.to_string().contains("private"));
+        }
         Ok(())
     }
 

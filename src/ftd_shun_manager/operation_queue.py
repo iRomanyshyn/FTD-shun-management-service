@@ -303,6 +303,8 @@ class OperationQueue:
             return {"operation_id": request_id, "status": "accepted", "replayed": True}, []
         if mutations_suspended(db):
             raise QueueConflict("Device mutations are suspended for recovery; no new work was admitted.")
+        if action == 'REMOVE' and any(self.store.read_only_pair(db, device, ip.packed) for device, ip in targets):
+            raise QueueConflict("This block is on a read-only interface. No removal was queued.")
         from .managed_restoration import attempt_for_job, key_reserved
 
         if key_reserved(db, request_id) and ordered is None:
@@ -626,6 +628,9 @@ class OperationQueue:
                 (device_id, action, action, cutoff, priority, priority)).fetchall()
             for job in jobs:
                 job_action = job["action"]
+                if job_action == 'REMOVE' and self.store.read_only_pair(db, device_id, job["ip"]):
+                    self._finish(db, job, 'CANCELLED', 'Read-only interface observed before dispatch')
+                    continue
                 from .managed_addition_controls import paused_for
                 if job_action == 'ADD' and paused_for(db, job):
                     continue  # Scheduling pause: no retirement, resend or removal hold.
